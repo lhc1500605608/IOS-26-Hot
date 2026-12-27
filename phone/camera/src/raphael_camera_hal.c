@@ -560,8 +560,13 @@ rch_render_into(CVPixelBufferRef pb, const struct isp *isp, const struct hakios_
 	free(picture8);
 	isp_preview_lsc_release(&frame_isp);
 	if (lsc_cached && !still) {
-		hal_say("Raphael preview LSC cache: width=%u height=%u prepare=%.2f ms", width, height,
-		    rch_interval_ms(began, prepared));
+		static unsigned said_lsc;
+
+		if (said_lsc < 4) {
+			said_lsc++;
+			hal_say("Raphael preview LSC cache: width=%u height=%u prepare=%.2f ms", width, height,
+			    rch_interval_ms(began, prepared));
+		}
 	}
 	CVPixelBufferUnlockBaseAddress(pb, 0);
 	return true;
@@ -874,7 +879,8 @@ rch_worker(void *context)
 		}
 		uint64_t controlled = mach_absolute_time();
 
-		double exposure = f->exposure_lines * (double)f->line_ns / 1e9;
+		uint64_t exposure_ns = (uint64_t)f->exposure_lines * f->line_ns;
+		double exposure = exposure_ns / 1e9;
 		double analog = f->gain_unity ? (double)f->gain / f->gain_unity : 1;
 		double total = analog * isp.digital;
 		double scene_lux = exposure > 0 && total > 0 ? st.mean[1] / (exposure * total) / 4 : 0;
@@ -888,7 +894,7 @@ rch_worker(void *context)
 		rf.sequence = f->sequence;
 		rf.timestamp_ns = rch_mach_to_ns(f->time);
 		rf.timestamp_host = f->time;
-		rf.exposure_ns = (uint64_t)(exposure * 1e9);
+		rf.exposure_ns = exposure_ns;
 		rf.exposure_lines = f->exposure_lines;
 		rf.frame_lines = f->frame_lines;
 		rf.analog_gain_q16 = (uint64_t)f->gain << 16;

@@ -421,6 +421,9 @@ hal_on_frame(void *ctx, struct rch_stream *hs, const struct rch_frame *rf)
 		hal_control_i(s, RCH_CTRL_ORIENTATION, s->camera->turned ? 180 : 0);
 		hal_control_rect(s, RCH_CTRL_AF_WINDOW, s->af_window[0], s->af_window[1],
 		    s->af_window[2] - s->af_window[0], s->af_window[3] - s->af_window[1]);
+		if (s->af_locked) {
+			hal_control_i(s, RCH_CTRL_FOCUS_MODE, RCH_FOCUS_LOCKED);
+		}
 		hrc = rch_stream_start(s->hal_stream);
 		if (hrc != RCH_OK) {
 			say("HAL: rch_stream_start failed: %d (%s)", hrc, rch_status_string(hrc));

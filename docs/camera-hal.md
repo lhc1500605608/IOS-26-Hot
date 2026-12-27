@@ -64,12 +64,13 @@ XNU 通用 CAM 驱动 + board profile
 
 | 路径 | 作用 | 现状/计划 |
 |---|---|---|
-| `phone/camera/include/raphael_camera_hal.h` | HAL C ABI v1 | 本次新增，暂不参与编译 |
+| `phone/camera/include/raphael_camera_hal.h` | HAL C ABI v1 | Phase 1 已接编译；追加 pull acquire 回调与 `rch_stream_set_control()` |
 | `phone/camera/config/sensors/schema.json` | sensor 描述符 JSON Schema v1 | 本次新增 |
 | `phone/camera/config/sensors/imx586.json` / `s5k3t2.json` | 现有两颗 sensor 描述符 | 本次新增，作为迁移源 |
 | `phone/camera/tools/check_sensor_descriptors.py` | 描述符校验器（stdlib） | 本次新增，可用 |
-| `phone/camera/src/raphael_camera_hal.c` | HAL 实现（待建） | Phase 1 从 `camera_device.c` 抽出 |
-| `phone/camera/src/camera_device.c` | FigCapture 虚拟设备/流 bridge | Phase 1 瘦身为只调用 `rch_*` |
+| `phone/camera/src/raphael_camera_hal.c` | HAL 实现 | Phase 1 已实装：sensor/3A/AF/soft ISP/渲染/控制 |
+| `phone/camera/src/camera_device.c` | FigCapture 虚拟设备/流 bridge | Phase 1 新增 marker 门控的薄 bridge；旧 worker 保留为默认路径 |
+| `phone/camera/fix_hal_bridge.py` | 给下游 `camera_device.c` 打薄 bridge 的后处理脚本 | Phase 1 新增 |
 | `phone/camera/src/camera_iso.c` → `camera_isp.c` | soft ISP，挂在 HAL 内部 | Phase 1 保持算法不变 |
 | `phone/camera/src/inject_media.c` | 虚拟 vendor 注册 + iOS 兼容 fixup | Phase 1 起不再加新下游 hook |
 | `xnu/patches-26/0357+`（后续） | 内核通用 CAM + descriptor 支持 | Phase 2 |
@@ -97,6 +98,8 @@ XNU 通用 CAM 驱动 + board profile
   - AF：`RCH_CTRL_FOCUS_MODE` + `RCH_CTRL_FOCUS_POSITION` / `RCH_CTRL_AF_WINDOW`。
   - 变焦/方向：`RCH_CTRL_ZOOM`、`RCH_CTRL_ORIENTATION`、`RCH_CTRL_MIRROR`；由 HAL 在渲染时应用，不再绑 `BWPreviewStitcherNode`。
 - `rch_stream_submit()` 的 buffer 生命周期：调用者保证传入的 `CVPixelBufferRef` 已 retain；HAL 在入队时 retain，在 `on_frame` 回调返回前 release；调用者在回调内可借用，不能保存到回调外（除非自己 retain）。
+- Phase 1 追加的可选 `rch_stream_cfg.acquire_buffers` pull 回调：请求队列为空时由 HAL 工作线程每帧向 bridge 拉取 graph pool buffer；bridge 返回已 retain 的 `CVPixelBufferRef`，HAL 渲染/回调后 release。这样 FigCapture 的 `CVPixelBufferPool` 不必迁进 HAL。
+- Phase 1 追加 `rch_stream_set_control()`：供 bridge 属性 setter 立即应用持久控制（变焦、AF 窗口/触发/锁定、方向等），等价于只带控制项的请求。
 
 ### 4.3 输出与格式
 
@@ -157,21 +160,22 @@ Schema：`phone/camera/config/sensors/schema.json`
 - 生成 imx586/s5k3t2 描述符初稿，标注了未知时序字段为 `null`，避免编造。
 - 不改现有构建和镜像，不改变当前 shim-354 行为。
 
-### Phase 1：提取 HAL（用户态重构，不改内核）
+### Phase 1：提取 HAL（用户态重构，不改内核）— 已实装，待实机验证
 
-1. 新建 `raphael_camera_hal.c`，把 `camera_device.c` 里以下内容搬过去：
-   - `cameras[]` 表 → 从描述符加载；
-   - `worker()` 的 `/dev/hakios-camera` 读写、sensor 选择、帧 header 解析、AE/AWB/AF 状态；
-   - `camera_isp.c` 调用与渲染任务；
-   - 输出 buffer 分配/回压、时间戳、序号。
-2. `camera_device.c` 只保留：
-   - CM 派生对象基类/vtable、`RequestStreams/RelinquishStreams/Start/Stop/AddAttachmentsToSampleBuffer`；
-   - 将 FigCapture 属性/格式/输出配置转成 `rch_stream_cfg` 和 `rch_request`；
-   - `rch_frame` → `CVPixelBuffer` handler + metadata 字典。
-3. 验收：
+1. `raphael_camera_hal.c` 已接管：
+   - sensor/mode 表（镜像 `config/sensors/*.json`；内核仍按现有 id 1/2 编译期表）；
+   - `/dev/hakios-camera` 完整帧读取/prefetch、sensor 选择；
+   - AE/AWB/AF + `camera_isp.c` 调色/渲染到调用方 `CVPixelBufferRef`；
+   - zoom/rotation/AF window/torch 等持久控制。
+2. `camera_device.c` 通过 `fix_hal_bridge.py` 增加薄 bridge：
+   - marker `/redwood/fw/raphael-camera-hal` 存在时启用 HAL 路径；缺省仍走旧 worker，避免未验证镜像回归；
+   - FigCapture 属性/格式/输出配置、graph pool 获取、handler、metadata 与 still 序列仍在 bridge；
+   - HAL 路径保留 `fix_354/357/358/359/360/361/375` 的协议/元数据/几何修复，不改变 Camera.app 侧行为。
+3. 测试镜像：`D:\hktmp\k380\shim-380-camera-hal.img`（基于 379，加入 `camera-userland-200` 的 `libhakios.media.dylib` 与 marker）；尚未实机验证。
+4. 验收（待设备连接）：
    - 同 `shim-354` 条件跑 Camera.app：后摄/前摄预览能出帧、前后摄切换、自动快门 HEIC 落盘、几何方向正确；
-   - 日志中 `cameracaptured` 不崩溃，FPS 不低于 354 基线；
-   - 现有 `fix_375` 几何修复逻辑移到 HAL 的 rotation/crop 配置后，可删除对应 `BWPreviewStitcherNode` hook（若尚未完全等价，先保留 hook 作为双保险）。
+   - 日志中应出现 `stream: HAL path active`、`Raphael HAL complete-frame prefetch: enabled=1`、`Pixels...`/`first picture given`，`cameracaptured` 不崩溃，FPS 不低于 354 基线；
+   - 现有 `fix_375` 几何修复先保留作双保险，验证 HAL 等价后再决定是否删除下游 hook。
 
 ### Phase 2：内核通用 CAM + 描述符
 
