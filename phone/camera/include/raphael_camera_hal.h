@@ -205,13 +205,17 @@ struct rch_frame {
 	uint64_t exposure_ns;
 	uint32_t exposure_lines;
 	uint32_t frame_lines;
-	uint64_t analog_gain_q16;
+	uint64_t analog_gain_q16;       /* analog gain register value * 65536 */
 	uint64_t digital_gain_q16;
 	float    lux_index;
 	float    cct;
 	uint32_t focus_position;        /* 0..1023 or 0xffffffff */
 	uint32_t flags;                 /* RCH_FRAME_FLAG_* */
 	double   zoom;
+	uint64_t timestamp_host;        /* mach_absolute_time() units for bit-exact CMTime */
+	uint32_t line_ns;
+	uint32_t gain_unity;            /* analog gain register value at 1x */
+	float    scene_lux;             /* rough scene light estimate for metadata */
 	uint32_t reserved[4];
 };
 
@@ -243,6 +247,17 @@ struct rch_request {
 typedef void (*rch_frame_cb)(void *ctx, struct rch_stream *stream, const struct rch_frame *frame);
 typedef void (*rch_error_cb)(void *ctx, struct rch_stream *stream, int32_t status, uint32_t code, const char *message);
 
+/*
+ * Optional pull-style buffer acquisition (the FigCapture bridge uses this so
+ * graph-owned CVPixelBufferPools stay where they are). The HAL calls it on the
+ * stream worker once per sensor frame when no submitted request is queued.
+ * The callback fills output_buffers[0..cfg.output_count-1] with retained
+ * CVPixelBufferRef handles (NULL skips that output). HAL releases each returned
+ * handle after rendering and on_frame; on_frame only borrows it.
+ */
+typedef int32_t (*rch_acquire_buffers_cb)(void *ctx, struct rch_stream *stream, uint32_t request_id,
+                                          rch_pixel_buffer_t *output_buffers);
+
 struct rch_stream_cfg {
 	uint32_t struct_size;
 	uint32_t sensor_id;
@@ -256,6 +271,7 @@ struct rch_stream_cfg {
 	rch_frame_cb on_frame;
 	rch_error_cb on_error;
 	void *callback_ctx;
+	rch_acquire_buffers_cb acquire_buffers; /* optional; used when request queue is empty */
 };
 
 /* ---- global API -------------------------------------------------------------------------------- */
@@ -287,6 +303,13 @@ int32_t rch_stream_flush(struct rch_stream *stream);
 
 /* Non-blocking enqueue. HAL retains output buffers until on_frame/on_error. */
 int32_t rch_stream_submit(struct rch_stream *stream, const struct rch_request *request);
+
+/*
+ * Apply one persistent control immediately (ZoomFactor, AF window / trigger,
+ * AE/AWB lock, torch, ...). Equivalent to submitting a control-only request;
+ * the convenience exists so a bridge property setter does not need buffers.
+ */
+int32_t rch_stream_set_control(struct rch_stream *stream, const struct rch_control *control);
 
 /* Query the latest frame metadata without a buffer, e.g. for AF/AE status UI. */
 int32_t rch_stream_get_metadata(struct rch_stream *stream, struct rch_frame *out_frame);

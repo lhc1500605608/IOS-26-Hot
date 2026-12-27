@@ -187,6 +187,10 @@ grep -q 'fix_360: frames of the photograph' src/camera_device.c || { echo 'fix_3
 python3 fix_361.py
 grep -q 'fix_361: SensorID' src/camera_device.c || { echo 'fix_361 sensor id metadata missing'; exit 1; }
 grep -q 'fix361_say_render' src/inject_media.c || { echo 'fix_361 BWUBNode probe missing'; exit 1; }
+python3 fix_hal_bridge.py
+grep -q 'raphael_camera_hal_enabled' src/camera_device.c || { echo 'HAL bridge missing'; exit 1; }
+grep -q 'hal_on_frame' src/camera_device.c || { echo 'HAL bridge callback missing'; exit 1; }
+grep -q 'skipping PrimaryScaler' src/camera_device.c || { echo 'HAL bridge still pool skip missing'; exit 1; }
 python3 fix_362.py
 grep -q 'fix_362: BWUBNode bypass' src/inject_media.c || { echo 'fix_362 BWUBNode bypass missing'; exit 1; }
 grep -q 'fix361_meteor_render' src/inject_media.c || { echo 'fix_362 meteor probe missing'; exit 1; }
@@ -245,9 +249,9 @@ codesign -f -s - out/libpbfix.dylib
 "$CC" -O2 -Wall -fobjc-arc -Isrc -framework Foundation -framework ImageIO -framework CoreGraphics -o out/heic_probe src/camera_heictest.m
 strip -x out/heic_probe
 codesign -f -s - out/heic_probe
-"$CC" -O2 -Wall -dynamiclib -install_name /usr/local/lib/libhakios.media.dylib -Isrc \
+"$CC" -O2 -Wall -dynamiclib -install_name /usr/local/lib/libhakios.media.dylib -Isrc -Iinclude \
 	-framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface -lobjc \
-	-o out/libhakios.media.dylib src/inject_media.c src/camera_device.c src/camera_isp.c -lm
+	-o out/libhakios.media.dylib src/inject_media.c src/camera_device.c src/camera_isp.c src/raphael_camera_hal.c -lm
 strip -x out/libhakios.media.dylib
 codesign -f -s - out/libhakios.media.dylib
 ls -la out
