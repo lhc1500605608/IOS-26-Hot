@@ -1,0 +1,32 @@
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index c5e1e8b..710fd7e 100644
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
+@@ -9012,6 +9012,27 @@ AppleCLCD::presentGPU(const uint8_t *rec)
+ 			    mask, get32(rec, 0x54), get32(rec, 0x58), fRowBytes, fWidth, fHeight);
+ 		}
+ 	}
++	/* 0360: backboardd sets extra mask bits with no surface behind them while the
++	 * Camera UI is up (384 log: PD mask=7 id0=3 id1=0, only layer 0 has an id).
++	 * The CPU fallback skips id==0 layers, so that record is one full-frame layer;
++	 * taking the CPU path for it dropped the staging/vsync flip and copied the
++	 * layers straight into the scanning-out panel buffer -- the preview's tearing
++	 * and flicker. Fold the mask to the layers that actually name a surface. */
++	{
++		uint32_t live = 0;
++		for (uint32_t l = 0; l < SWEET_FB_LAYERS; l++) {
++			if ((mask & (1u << l)) && get32(rec, 0x54 + 4 * l) != 0) {
++				live |= 1u << l;
++			}
++		}
++		if (live != 0 && live != mask) {
++			static uint32_t foldlog;
++			if ((foldlog++ % 120) == 0) {
++				IOLog("SWEET FB: layer mask %x folded to %x (layers without a surface dropped)\n", mask, live);
++			}
++			mask = live;
++		}
++	}
+ 	if (mask == 0 || (mask & (mask - 1))) {
+ 		return gpu_fallback(0, "not exactly one layer");
+ 	}
