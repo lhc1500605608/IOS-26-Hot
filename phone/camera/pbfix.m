@@ -389,6 +389,48 @@ static id hook_cur_gallery_cfg(id self, SEL _cmd)
     return r;
 }
 
+static void (*orig_start)(id, SEL);
+static void hook_start(id self, SEL _cmd)
+{
+    pblog("PFPosterExtensionProvider start ENTER -> async startWithImmediateQueryExecution:NO");
+    SEL s = sel_registerName("startWithImmediateQueryExecution:");
+    if ([self respondsToSelector:s]) {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(self, s, NO);
+        pblog("PFPosterExtensionProvider start async returned");
+    } else {
+        pblog("PFPosterExtensionProvider start: no startWithImmediateQueryExecution:");
+        if (orig_start) orig_start(self, _cmd);
+    }
+}
+static void (*orig_lock_start)(id, SEL, BOOL);
+static void hook_lock_start(id self, SEL _cmd, BOOL immediate)
+{
+    pblog("PFPosterExtensionProvider _lock_startWithImmediateQueryExecution ENTER immediate=%d", immediate ? 1 : 0);
+    if (orig_lock_start) orig_lock_start(self, _cmd, immediate);
+    pblog("PFPosterExtensionProvider _lock_startWithImmediateQueryExecution EXIT immediate=%d", immediate ? 1 : 0);
+}
+static void (*orig_exec_query)(id, SEL);
+static void hook_exec_query(id self, SEL _cmd)
+{
+    pblog("PFPosterExtensionProvider _lock_executeQuery ENTER");
+    if (orig_exec_query) orig_exec_query(self, _cmd);
+    pblog("PFPosterExtensionProvider _lock_executeQuery EXIT");
+}
+static void (*orig_update_exts)(id, SEL, id);
+static void hook_update_exts(id self, SEL _cmd, id exts)
+{
+    pblog("PFPosterExtensionProvider _lock_updateExtensions ENTER count=%lu", (unsigned long)(exts ? [exts count] : 0));
+    if (orig_update_exts) orig_update_exts(self, _cmd, exts);
+    pblog("PFPosterExtensionProvider _lock_updateExtensions EXIT");
+}
+static void (*orig_query_did_update)(id, SEL, id, id);
+static void hook_query_did_update(id self, SEL _cmd, id controller, id diff)
+{
+    pblog("PFPosterExtensionProvider queryControllerDidUpdate ENTER diff=%s", objstr(diff));
+    if (orig_query_did_update) orig_query_did_update(self, _cmd, controller, diff);
+    pblog("PFPosterExtensionProvider queryControllerDidUpdate EXIT");
+}
+
 __attribute__((constructor))
 static void pbfix_init(void)
 {
@@ -431,6 +473,12 @@ static void pbfix_init(void)
         swizzle(pbds, "_setupDebugViewFactory", (IMP)hook_setup_debug_view, (IMP *)&orig_setup_debug_view);
         swizzle(pbds, "buildExtensionProvider", (IMP)hook_build_ext_prov, (IMP *)&orig_build_ext_prov);
         swizzle(pbds, "currentGalleryConfiguration", (IMP)hook_cur_gallery_cfg, (IMP *)&orig_cur_gallery_cfg);
+        Class extp = objc_getClass("PFPosterExtensionProvider");
+        swizzle(extp, "start", (IMP)hook_start, (IMP *)&orig_start);
+        swizzle(extp, "_lock_startWithImmediateQueryExecution:", (IMP)hook_lock_start, (IMP *)&orig_lock_start);
+        swizzle(extp, "_lock_executeQuery", (IMP)hook_exec_query, (IMP *)&orig_exec_query);
+        swizzle(extp, "_lock_updateExtensions:", (IMP)hook_update_exts, (IMP *)&orig_update_exts);
+        swizzle(extp, "queryControllerDidUpdate:resultDifference:", (IMP)hook_query_did_update, (IMP *)&orig_query_did_update);
         pblog("ctor done");
     }
 }
