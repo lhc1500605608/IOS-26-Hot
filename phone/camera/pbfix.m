@@ -313,7 +313,7 @@ static BOOL hook_finalize(id self, SEL _cmd, id handler, id *outEvents, NSError 
 // ---------------------------------------------------------------------------
 // 378 breadcrumbs: locate where PBFPosterExtensionDataStore init stalls
 // ---------------------------------------------------------------------------
-static void (*orig_snap_init)(id, SEL, id, id, id);
+static id (*orig_snap_init)(id, SEL, id, id, id);
 static id hook_snap_init(id self, SEL _cmd, id a, id b, id c)
 {
     pblog("PBFPosterSnapshotManager init ENTER");
