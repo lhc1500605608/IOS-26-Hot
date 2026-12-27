@@ -1,0 +1,371 @@
+diff --git a/bsd/dev/sweet_camera_preview.h b/bsd/dev/sweet_camera_preview.h
+index 665d1a3..dc5f57c 100644
+--- a/bsd/dev/sweet_camera_preview.h
++++ b/bsd/dev/sweet_camera_preview.h
+@@ -35,6 +35,7 @@ ios_ms(void)
+ 	return ns / 1000000ull;
+ }
+ 
++#include "sweet_camera_vcm.h"
+ #include "sweet_camera_queue.h"
+ #include "sweet_camera_content.h"
+ #include "sweet_camera_rear-engine.h"
+@@ -334,7 +335,14 @@ raphael_camdev_write(struct uio *uio)
+ 	} else if (c.command == HAKIOS_CAMERA_KEEP) {
+ 		error = keep_picture(&c, uio);
+ 	} else if (c.command == HAKIOS_CAMERA_FOCUS) {
+-		error = ENOTSUP;
++		if (raphael_preview_sensor != 1 || !raphael_vcm_ready) {
++			error = ENOTSUP;
++		} else if (c.a > RAPHAEL_VCM_MAX) {
++			error = EINVAL;
++		} else {
++			raphael_vcm_requested = c.a;
++			error = 0;
++		}
+ 	} else {
+ 		error = EINVAL;
+ 	}
+diff --git a/bsd/dev/sweet_camera_queue.h b/bsd/dev/sweet_camera_queue.h
+index 9a02f4b..5723f9b 100644
+--- a/bsd/dev/sweet_camera_queue.h
++++ b/bsd/dev/sweet_camera_queue.h
+@@ -8,7 +8,7 @@ enum { RQ_FREE, RQ_WRITING, RQ_READY, RQ_READING };
+ struct raphael_queue_slot {
+ 	unsigned state;
+ 	uint64_t sequence, time;
+-	uint32_t lines, gain, length;
++	uint32_t lines, gain, length, focus;
+ };
+ struct raphael_queue {
+ 	struct raphael_queue_slot slot[RAPHAEL_SLOTS];
+@@ -34,6 +34,7 @@ raphael_queue_done(struct raphael_queue *q, uint64_t time,
+ 	if (s->state != RQ_WRITING) return false;
+ 	s->sequence = q->completed; s->time = time;
+ 	s->lines = lines; s->gain = gain; s->length = length;
++	s->focus = 0xffffffffu; /* no focus feedback unless the session stamps it */
+ 	s->state = q->completed >= warmup ? RQ_READY : RQ_FREE;
+ 	return s->state == RQ_READY;
+ }
+diff --git a/bsd/dev/sweet_camera_session.h b/bsd/dev/sweet_camera_session.h
+index 5dd1c6d..6675872 100644
+--- a/bsd/dev/sweet_camera_session.h
++++ b/bsd/dev/sweet_camera_session.h
+@@ -69,6 +69,7 @@ raphael_session_run(struct raphael_i2c_bus *bus, __unused void *opaque)
+ 	lck_mtx_unlock(&raphael_preview_lock);
+ 	memset((void *)raphael_session_pool, 0xa5, raphael_session_bytes);
+ 	raphael_frame_cache(raphael_session_pool, raphael_session_bytes, 0);
++	bool vcm = first >= 0 && raphael_vcm_init(bus);
+ 	bool ok = first >= 0 && raphael_sensor_prepare(sensor, bus) &&
+ 	    raphael_session_controls(sensor, bus, lines, gain, length) &&
+ 	    raphael_capture_clocks_begin(&raphael_session_hw.clocks) &&
+@@ -86,8 +87,8 @@ raphael_session_run(struct raphael_i2c_bus *bus, __unused void *opaque)
+ 	raphael_session_streaming = ok;
+ 	lck_mtx_unlock(&raphael_preview_lock);
+ 	wakeup(&raphael_session_queue);
+-	say("raphael-camera: session=%llu start=%u, persistent sensor/PHY, three reserved slots; setup=%llu ms\n",
+-	    raphael_session_number, ok, ios_ms() - began);
++	say("raphael-camera: session=%llu start=%u, persistent sensor/PHY, three reserved slots; setup=%llu ms vcm=%u\n",
++	    raphael_session_number, ok, ios_ms() - began, vcm);
+ 	last_frame = ios_ms();
+ 	while (ok) {
+ 		delay_for_interval(1, NSEC_PER_MSEC);
+@@ -112,7 +113,10 @@ raphael_session_run(struct raphael_i2c_bus *bus, __unused void *opaque)
+ 			ok = false;
+ 			break;
+ 		}
+-		if (!(top & RDI0_SOF) && !(bus_irq & WM0_DONE)) continue;
++		if (!(top & RDI0_SOF) && !(bus_irq & WM0_DONE)) {
++			raphael_vcm_service(bus, raphael_session_queue.completed);
++			continue;
++		}
+ 		/* Publish only complete frames with the expected CSI packet length. */
+ 		if ((bus_irq & WM0_DONE) &&
+ 		    (rd(csid + CSID_RDI0_BYTES_PING) != 15000000 ||
+@@ -132,8 +136,20 @@ raphael_session_run(struct raphael_i2c_bus *bus, __unused void *opaque)
+ 			if (apply_from && raphael_session_queue.completed + 1 >= apply_from) {
+ 				lines = next_lines; gain = next_gain; length = next_length; apply_from = 0;
+ 			}
++			uint64_t seq = raphael_session_queue.completed + 1;
++			if (raphael_vcm_ready && seq >= raphael_vcm_effective_from &&
++			    raphael_vcm_reported != raphael_vcm_applied) {
++				raphael_vcm_reported = raphael_vcm_applied;
++				if (raphael_vcm_moves <= 12 || raphael_vcm_moves % 64 == 0)
++					say("raphael-camera: DW9763 frame=%llu reports DAC=%u\n",
++					    seq, raphael_vcm_reported);
++			}
++			uint32_t frame_focus = raphael_vcm_ready ? raphael_vcm_reported : HAKIOS_CAMERA_NO_FOCUS;
+ 			(void)raphael_queue_done(&raphael_session_queue, mach_absolute_time(),
+ 			    lines, gain, length, raphael_frame_warmup);
++			int done_slot = raphael_session_queue.writing;
++			if (done_slot >= 0 && raphael_session_queue.slot[done_slot].sequence == seq)
++				raphael_session_queue.slot[done_slot].focus = frame_focus;
+ 			int next = raphael_queue_next(&raphael_session_queue);
+ 			if (next < 0) ok = false;
+ 			else {
+@@ -149,7 +165,10 @@ raphael_session_run(struct raphael_i2c_bus *bus, __unused void *opaque)
+ 		}
+ 		uint64_t count = raphael_session_queue.completed;
+ 		lck_mtx_unlock(&raphael_preview_lock);
+-		if (bus_irq & WM0_DONE) wakeup(&raphael_session_queue);
++		if (bus_irq & WM0_DONE) {
++			raphael_vcm_service(bus, count);
++			wakeup(&raphael_session_queue);
++		}
+ 		if (update && (next_lines != lines || next_gain != gain || next_length != length)) {
+ 			ok = raphael_session_controls(sensor, bus, next_lines, next_gain, next_length);
+ 			if (ok) apply_from = count + 2;
+@@ -165,13 +184,14 @@ raphael_session_run(struct raphael_i2c_bus *bus, __unused void *opaque)
+ 	lck_mtx_unlock(&raphael_preview_lock);
+ 	wakeup(&raphael_session_queue);
+ 	bool stopped = raphael_sensor_stop(sensor, bus);
++	raphael_vcm_stop(bus);
+ 	bool clean = raphael_rear_engine_end(engine, stopped);
+ 	if (clean) clean = raphael_phy_end(&raphael_session_hw.phy);
+ 	if (clean) clean = raphael_capture_clocks_end(&raphael_session_hw.clocks);
+ 	raphael_session_hw.retain = !clean;
+-	say("raphael-camera: session=%llu end ok=%u stopped=%u cleanup=%u completed=%llu delivered=%llu elapsed=%llu ms\n",
++	say("raphael-camera: session=%llu end ok=%u stopped=%u cleanup=%u completed=%llu delivered=%llu elapsed=%llu ms vcm-moves=%u\n",
+ 	    raphael_session_number, ok, stopped, clean, raphael_session_queue.completed,
+-	    raphael_session_delivered, ios_ms() - began);
++	    raphael_session_delivered, ios_ms() - began, raphael_vcm_moves);
+ 	raphael_frame_cache(raphael_session_pool, raphael_session_bytes, 2);
+ 	for (unsigned i = 0; i < RAPHAEL_SLOTS; i++) {
+ 		vm_offset_t at = raphael_session_pool + (uint64_t)i * RAPHAEL_SLOT_BYTES + CAM_HEADER_BYTES;
+@@ -283,7 +303,15 @@ raphael_session_read(struct uio *uio)
+ 		f.exposure_lines = p->lines; f.gain = p->gain; f.frame_lines = p->length;
+ 		f.line_ns = (uint32_t)(1000000000000ull / (30010ull * 3064));
+ 		f.gain_unity = 256; f.gain_max = 4096; f.frame_lines_min = 3064; f.frame_lines_max = 6112;
+-		f.margin = 48; f.sensor = 1; f.focus = HAKIOS_CAMERA_NO_FOCUS;
++		f.margin = 48; f.sensor = 1;
++		if (p->focus != HAKIOS_CAMERA_NO_FOCUS) {
++			f.focus = p->focus;
++			f.reserved[0] = HAKIOS_CAMERA_FOCUS_RANGE_MAGIC;
++			f.reserved[1] = RAPHAEL_VCM_MIN;
++			f.reserved[2] = RAPHAEL_VCM_MAX;
++		} else {
++			f.focus = HAKIOS_CAMERA_NO_FOCUS;
++		}
+ 	}
+ 	lck_mtx_unlock(&raphael_preview_lock);
+ 	if (slot >= 0) {
+diff --git a/bsd/dev/sweet_camera_vcm.h b/bsd/dev/sweet_camera_vcm.h
+new file mode 100644
+index 0000000..6a0377a
+--- /dev/null
++++ b/bsd/dev/sweet_camera_vcm.h
+@@ -0,0 +1,213 @@
++/* Raphael rear IMX586 autofocus: Dongwoon DW9763 VCM on CCI0 (0x0c).
++ * The 2.8 V actuator rail is gated by TLMM gpio83 (wide_actuator_regulator,
++ * enable-active-high). Register protocol and OEM init sequence follow the
++ * upstream raphael driver: 0x00 chip ID (0xf9), 0x02 control (bit0 PD,
++ * bit1 SAC), 0x05 status bit0 busy, 0x06/0x07 OEM SAC timing 0x60/0x02,
++ * 0x03..0x04 big-endian 10-bit DAC value. OEM usable range is 180..579.
++ * Moves ramp in <=32-DAC steps, polling busy and verifying register readback.
++ */
++#ifndef SWEET_CAMERA_VCM_H
++#define SWEET_CAMERA_VCM_H
++
++#define RAPHAEL_VCM_ADDRESS     0x0c
++#define RAPHAEL_VCM_GPIO_PHYS   0x03953000u
++#define RAPHAEL_VCM_CHIP_ID     0xf9u
++#define RAPHAEL_VCM_MIN         180u
++#define RAPHAEL_VCM_MAX         579u
++#define RAPHAEL_VCM_PARK        180u
++
++static bool raphael_vcm_ready, raphael_vcm_powered;
++static vm_offset_t raphael_vcm_pin;
++static uint32_t raphael_vcm_pin_cfg, raphael_vcm_pin_io;
++static uint32_t raphael_vcm_applied = RAPHAEL_VCM_PARK;
++static uint32_t raphael_vcm_requested = RAPHAEL_VCM_PARK;
++static uint32_t raphael_vcm_reported = RAPHAEL_VCM_PARK;
++static uint64_t raphael_vcm_effective_from;
++static unsigned raphael_vcm_moves;
++
++static bool
++raphael_vcm_write_reg(struct raphael_i2c_bus *bus, uint8_t reg, uint8_t value)
++{
++	const uint8_t out[2] = { reg, value };
++
++	return raphael_i2c_transfer(bus, RAPHAEL_VCM_ADDRESS, out, 2, NULL, 0) == RAPHAEL_I2C_OK;
++}
++
++static bool
++raphael_vcm_read_regs(struct raphael_i2c_bus *bus, uint8_t reg, uint8_t *in, unsigned n)
++{
++	return raphael_i2c_transfer(bus, RAPHAEL_VCM_ADDRESS, &reg, 1, in, n) == RAPHAEL_I2C_OK;
++}
++
++static bool
++raphael_vcm_write_position(struct raphael_i2c_bus *bus, uint32_t position)
++{
++	const uint8_t out[3] = { 0x03, (uint8_t)(position >> 8), (uint8_t)position };
++
++	if (position > 579) return false;
++	return raphael_i2c_transfer(bus, RAPHAEL_VCM_ADDRESS, out, 3, NULL, 0) == RAPHAEL_I2C_OK;
++}
++
++static bool
++raphael_vcm_idle(struct raphael_i2c_bus *bus)
++{
++	for (unsigned n = 0; n < 20; n++) {
++		uint8_t status = 0;
++		if (!raphael_vcm_read_regs(bus, 5, &status, 1)) return false;
++		if (!(status & 1)) return true;
++		spin_us(1000);
++	}
++	return false;
++}
++
++static bool
++raphael_vcm_move_to(struct raphael_i2c_bus *bus, uint32_t from, uint32_t target)
++{
++	uint32_t dac = from;
++
++	if (target > 579) return false;
++	for (unsigned n = 0; n < 20 && dac != target; n++) {
++		uint32_t delta = dac < target ? target - dac : dac - target;
++		uint32_t step = delta > 32 ? 32 : delta;
++		uint32_t next = dac < target ? dac + step : dac - step;
++		uint8_t readback[2] = { 0 };
++		if (!raphael_vcm_idle(bus) || !raphael_vcm_write_position(bus, next)) return false;
++		spin_us(1000);
++		if (!raphael_vcm_idle(bus) || !raphael_vcm_read_regs(bus, 3, readback, 2) ||
++		    (((unsigned)readback[0] << 8) | readback[1]) != next) return false;
++		dac = next;
++	}
++	return dac == target;
++}
++
++static bool
++raphael_vcm_power_begin(void)
++{
++	if (raphael_vcm_powered) return true;
++	if (!raphael_vcm_pin) raphael_vcm_pin = raphael_camera_map(RAPHAEL_VCM_GPIO_PHYS, 0x1000);
++	if (!raphael_vcm_pin) {
++		say("raphael-camera: DW9763 VAF gpio83 map failed; AF stays off\n");
++		return false;
++	}
++	uint32_t cfg = rd(raphael_vcm_pin), io = rd(raphael_vcm_pin + 4);
++	if ((cfg & 0x23cu) || (io & 2u)) {
++		say("raphael-camera: DW9763 GPIO83 busy cfg=%#x io=%#x; AF stays off\n", cfg, io);
++		return false;
++	}
++	raphael_vcm_pin_cfg = cfg;
++	raphael_vcm_pin_io = io;
++	wr(raphael_vcm_pin + 4, (io & ~2u) | 2u);
++	wr(raphael_vcm_pin, (cfg & ~0x3ffu) | 0x200u);
++	spin_us(5);
++	if ((rd(raphael_vcm_pin) & 0x3ffu) != 0x200u || !(rd(raphael_vcm_pin + 4) & 2u)) {
++		say("raphael-camera: DW9763 GPIO83 high failed cfg=%#x io=%#x; AF stays off\n",
++		    rd(raphael_vcm_pin), rd(raphael_vcm_pin + 4));
++		wr(raphael_vcm_pin + 4, io & ~2u);
++		wr(raphael_vcm_pin, cfg);
++		return false;
++	}
++	raphael_vcm_powered = true;
++	spin_us(1000); /* OEM module VAF up delay 1 ms; DT ramp 100 us */
++	say("raphael-camera: DW9763 VAF gpio83 high; saved cfg=%#x io=%#x\n", cfg, io);
++	return true;
++}
++
++static void
++raphael_vcm_power_end(void)
++{
++	if (!raphael_vcm_powered || !raphael_vcm_pin) return;
++	wr(raphael_vcm_pin + 4, raphael_vcm_pin_io & 2u);
++	wr(raphael_vcm_pin, raphael_vcm_pin_cfg);
++	spin_us(1000);
++	bool clean = rd(raphael_vcm_pin) == raphael_vcm_pin_cfg &&
++	    (rd(raphael_vcm_pin + 4) & 2u) == (raphael_vcm_pin_io & 2u);
++	say("raphael-camera: DW9763 VAF off; gpio83 restore %s (cfg=%#x io=%#x)\n",
++	    clean ? "verified" : "differs", rd(raphael_vcm_pin), rd(raphael_vcm_pin + 4));
++	raphael_vcm_powered = false;
++}
++
++static bool
++raphael_vcm_init(struct raphael_i2c_bus *bus)
++{
++	uint8_t identity[8] = { 0 }, control = 0, mode[2] = { 0 };
++
++	if (!raphael_vcm_power_begin()) return false;
++	bool ok = raphael_vcm_read_regs(bus, 0x00, identity, sizeof(identity)) &&
++	    identity[0] == RAPHAEL_VCM_CHIP_ID;
++	say("raphael-camera: DW9763 probe id=%02x control=%02x dac=%u status=%02x sac=%02x period=%02x %s\n",
++	    identity[0], identity[2], ((unsigned)identity[3] << 8) | identity[4], identity[5],
++	    identity[6], identity[7], ok ? "MATCH" : "NO MATCH");
++	if (!ok) {
++		raphael_vcm_power_end();
++		return false;
++	}
++	/* OEM init: power-down toggle, then SAC mode with its verified timing. */
++	ok = raphael_vcm_write_reg(bus, 2, 1) && raphael_vcm_write_reg(bus, 2, 0);
++	if (ok) spin_us(1000);
++	if (ok) ok = raphael_vcm_write_reg(bus, 2, 2) && raphael_vcm_write_reg(bus, 6, 0x60) &&
++	    raphael_vcm_write_reg(bus, 7, 2);
++	if (ok) ok = raphael_vcm_read_regs(bus, 2, &control, 1) && control == 2 &&
++	    raphael_vcm_read_regs(bus, 6, mode, 2) && mode[0] == 0x60 && mode[1] == 2;
++	if (ok) ok = raphael_vcm_move_to(bus, 0, RAPHAEL_VCM_PARK);
++	if (!ok) {
++		say("raphael-camera: DW9763 init FAILED control=%02x sac=%02x period=%02x; AF stays off\n",
++		    control, mode[0], mode[1]);
++		raphael_vcm_power_end();
++		return false;
++	}
++	lck_mtx_lock(&raphael_preview_lock);
++	raphael_vcm_applied = raphael_vcm_requested = raphael_vcm_reported = RAPHAEL_VCM_PARK;
++	raphael_vcm_effective_from = 0;
++	raphael_vcm_moves = 0;
++	raphael_vcm_ready = true;
++	lck_mtx_unlock(&raphael_preview_lock);
++	say("raphael-camera: DW9763 VCM ready on CCI0 0x0c; SAC range=%u..%u park=%u\n",
++	    RAPHAEL_VCM_MIN, RAPHAEL_VCM_MAX, RAPHAEL_VCM_PARK);
++	return true;
++}
++
++/* Runs on the session worker; the I2C ramp itself does not hold the reader lock. */
++static void
++raphael_vcm_service(struct raphael_i2c_bus *bus, uint64_t completed)
++{
++	lck_mtx_lock(&raphael_preview_lock);
++	uint32_t target = raphael_vcm_requested, from = raphael_vcm_applied;
++	if (!raphael_vcm_ready || target == from) {
++		lck_mtx_unlock(&raphael_preview_lock);
++		return;
++	}
++	lck_mtx_unlock(&raphael_preview_lock);
++	bool ok = raphael_vcm_move_to(bus, from, target);
++	lck_mtx_lock(&raphael_preview_lock);
++	if (ok) {
++		raphael_vcm_applied = target;
++		raphael_vcm_effective_from = completed + 2;
++		raphael_vcm_moves++;
++		if (raphael_vcm_moves <= 12 || raphael_vcm_moves % 64 == 0)
++			say("raphael-camera: DW9763 move %u->%u (#%u) done; frames from %llu report it\n",
++			    from, target, raphael_vcm_moves, (unsigned long long)raphael_vcm_effective_from);
++	} else {
++		raphael_vcm_ready = false;
++		say("raphael-camera: DW9763 move %u->%u FAILED; AF disabled for this session\n", from, target);
++	}
++	lck_mtx_unlock(&raphael_preview_lock);
++	if (!ok) (void)raphael_vcm_write_reg(bus, 2, 0);
++}
++
++static void
++raphael_vcm_stop(struct raphael_i2c_bus *bus)
++{
++	lck_mtx_lock(&raphael_preview_lock);
++	bool was_ready = raphael_vcm_ready;
++	raphael_vcm_ready = false;
++	lck_mtx_unlock(&raphael_preview_lock);
++	if (was_ready) {
++		/* Match the OEM deinit: ramp the lens back to zero, then control=0. */
++		bool parked = raphael_vcm_move_to(bus, raphael_vcm_applied, 0);
++		bool off = raphael_vcm_write_reg(bus, 2, 0);
++		say("raphael-camera: DW9763 deinit parked=%u control0=%u moves=%u\n",
++		    parked, off, raphael_vcm_moves);
++	}
++	raphael_vcm_power_end();
++}
++#endif /* SWEET_CAMERA_VCM_H */
+\ No newline at end of file
