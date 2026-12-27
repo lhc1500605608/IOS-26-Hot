@@ -160,7 +160,7 @@ Schema：`phone/camera/config/sensors/schema.json`
 - 生成 imx586/s5k3t2 描述符初稿，标注了未知时序字段为 `null`，避免编造。
 - 不改现有构建和镜像，不改变当前 shim-354 行为。
 
-### Phase 1：提取 HAL（用户态重构，不改内核）— 已实装，待实机验证
+### Phase 1：提取 HAL（用户态重构，不改内核）— 已实装，2026-12-27 实机通过
 
 1. `raphael_camera_hal.c` 已接管：
    - sensor/mode 表（镜像 `config/sensors/*.json`；内核仍按现有 id 1/2 编译期表）；
@@ -171,10 +171,13 @@ Schema：`phone/camera/config/sensors/schema.json`
    - marker `/redwood/fw/raphael-camera-hal` 存在时启用 HAL 路径；缺省仍走旧 worker，避免未验证镜像回归；
    - FigCapture 属性/格式/输出配置、graph pool 获取、handler、metadata 与 still 序列仍在 bridge；
    - HAL 路径保留 `fix_354/357/358/359/360/361/375` 的协议/元数据/几何修复，不改变 Camera.app 侧行为。
-3. 测试镜像：`D:\hktmp\k380\shim-380-camera-hal.img`（基于 379，加入 `camera-userland-200` 的 `libhakios.media.dylib` 与 marker）；尚未实机验证。
-4. 验收（待设备连接）：
-   - 同 `shim-354` 条件跑 Camera.app：后摄/前摄预览能出帧、前后摄切换、自动快门 HEIC 落盘、几何方向正确；
-   - 日志中应出现 `stream: HAL path active`、`Raphael HAL complete-frame prefetch: enabled=1`、`Pixels...`/`first picture given`，`cameracaptured` 不崩溃，FPS 不低于 354 基线；
+3. 测试镜像：`D:\hktmp\k381\shim-381-camera-hal.img`（75,649,024 B，md5 `5289168d7dbff51d9062004ff2b332a6`，基于 379，加入 `camera-userland-202` 的 `libhakios.media.dylib` md5 `a420f5f0cdf5feb27b889e4c7c64a7f1` 与 marker；commit `9d92919`）。
+   - 380 首次上机 0 帧根因：bridge `cfg.callback_ctx = o` 传了 `CMBaseObjectRef`，HAL 回调当 `struct stream *` 解引用触发首帧 SIGSEGV；381 改为 `cfg.callback_ctx = s`（`stream_of(o)` 派生存储）后修复。
+4. 验收结果（2026-12-27 实机通过，日志 `/private/var/tmp/hakios_media.log` 351,489 B / 3706 行）：
+   - `stream: HAL path active` 5 次、`Raphael delivery enter ... hal=1` 32 次、`the first picture given` 3 次、`the photograph is given ... hal=1` 5 次；`cameracaptured` 仅加载 1 次，无崩溃循环；
+   - 后摄预览 140 帧 / 18.47 fps；前摄预览 98 帧 / 27.99 fps；`fix_375` 前后摄均转正；
+   - 后摄拍照 5 张 StillImage 帧（4224×3168 420f）→ 编码 3845 ms → `DCIM/100APPLE/IMG_0018.HEIC`（721,406 B，解码 3024×4032，笔记本实景非黑图）；
+   - 残留：拍照编码完成后 teardown 阶段出现 `BWPhotoEncoderNode handleNodeError err:-16800 captureID:29` / `encoder controller cancel #3`，待下一步清理；
    - 现有 `fix_375` 几何修复先保留作双保险，验证 HAL 等价后再决定是否删除下游 hook。
 
 ### Phase 2：内核通用 CAM + 描述符
