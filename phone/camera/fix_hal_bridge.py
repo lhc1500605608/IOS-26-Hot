@@ -407,7 +407,7 @@ hal_on_frame(void *ctx, struct rch_stream *hs, const struct rch_frame *rf)
 		cfg.outputs = outs;
 		cfg.max_inflight = 1;
 		cfg.on_frame = hal_on_frame;
-		cfg.callback_ctx = o;
+		cfg.callback_ctx = s;
 		cfg.acquire_buffers = hal_acquire_buffers;
 		int32_t hrc = rch_stream_create(s->hal, &cfg, &s->hal_stream);
 		if (hrc != RCH_OK) {
