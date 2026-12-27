@@ -1,0 +1,76 @@
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 710fd7e..3e0e535 100644
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
+@@ -2909,6 +2909,50 @@ sweet_fb_dump_frame(int slot)
+ 	IOLog("SWEET FB: dump %d %u bytes -> %d\n", slot, bytes, err);
+ }
+ 
++/*
++ * 0361: live diagnostic screenshot, gated by boot-arg sweetshot=<N> (every N 5 s
++ * periods, default 0 = off, so a production boot stays silent). sweet_fb_dump_frame()
++ * sampled with gFBStride (4320), but after GPU present fRowBytes is 4352, so that
++ * dump was skewed; sample fb->fPixels with fb->fRowBytes and map the full panel
++ * onto the fixed 216x480 RGB565 slot 0 (207360 bytes).
++ */
++static void
++sweet_fb_live_shot(AppleCLCD *fb)
++{
++	const uint32_t w = SWEET_DUMP_W, h = SWEET_DUMP_H;
++	uint32_t bytes = w * h * 2;
++
++	if (fb->fPixels == 0 || fb->fWidth == 0 || fb->fHeight == 0 || fb->fRowBytes < fb->fWidth * 4) {
++		IOLog("SWEET SHOTLIVE: no panel buffer (%ux%u stride %u)\n",
++		    fb->fWidth, fb->fHeight, fb->fRowBytes);
++		return;
++	}
++	uint8_t *out = (uint8_t *)IOMalloc(bytes);
++	if (out == NULL) {
++		IOLog("SWEET SHOTLIVE: alloc failed\n");
++		return;
++	}
++	const uint8_t *base = (const uint8_t *)fb->fPixels;
++	uint32_t stride = fb->fRowBytes;
++	uint32_t o = 0;
++
++	for (uint32_t y = 0; y < h; y++) {
++		uint32_t sy = (uint32_t)((uint64_t)y * fb->fHeight / h);
++		const uint32_t *row = (const uint32_t *)(base + (uint64_t)sy * stride);
++		for (uint32_t x = 0; x < w; x++) {
++			uint32_t sx = (uint32_t)((uint64_t)x * fb->fWidth / w);
++			uint32_t p = row[sx];
++			uint16_t v = (uint16_t)(((((p >> 16) & 0xff) >> 3) << 11) |
++			    ((((p >> 8) & 0xff) >> 2) << 5) | ((p & 0xff) >> 3));
++			out[o++] = (uint8_t)(v & 0xff);
++			out[o++] = (uint8_t)(v >> 8);
++		}
++	}
++	int err = sweet_fb_dump_write(0, out, bytes);
++	IOFree(out, bytes);
++	IOLog("SWEET SHOTLIVE: %ux%u stride %u -> %u bytes err %d\n", w, h, stride, bytes, err);
++}
++
+ void
+ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ {
+@@ -8669,6 +8713,20 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ 		fb->fLast5sAvgUs = avg_us;
+ 		fb->fLast5sFpsX10 = (uint32_t)(swaps * 2ULL);
+ 		IOLockUnlock(fb->fLock);
++		{
++			static int shot_period = -1, shot_tick;
++			if (shot_period < 0) {
++				shot_period = 0;
++				PE_parse_boot_argn("sweetshot", &shot_period, sizeof(shot_period));
++				if (shot_period > 0) {
++					IOLog("SWEET SHOTLIVE: enabled every %d x 5s\n", shot_period);
++				}
++			}
++			if (shot_period > 0 && ++shot_tick >= shot_period) {
++				shot_tick = 0;
++				sweet_fb_live_shot(fb);
++			}
++		}
+ 		{
+ 			static int late_dumped;
+ 			static int fc_later_done;
