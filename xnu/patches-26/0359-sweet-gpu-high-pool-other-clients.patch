@@ -1,0 +1,42 @@
+diff --git a/iokit/Kernel/arm/SweetAccelerator.cpp b/iokit/Kernel/arm/SweetAccelerator.cpp
+--- a/iokit/Kernel/arm/SweetAccelerator.cpp
++++ b/iokit/Kernel/arm/SweetAccelerator.cpp
+@@ -190,6 +190,20 @@
+ 	IOLockLock(gHighPoolLock);
+ 	gHighPoolUsed = gHighPoolUsed >= bytes ? gHighPoolUsed - bytes : 0;
+ 	IOLockUnlock(gHighPoolLock);
+ }
++
++static uint64_t
++sweet_gpu_high_avail(void)
++{
++	uint64_t used = 0;
++
++	if (gHighPoolLock == NULL) {
++		return 0;
++	}
++	IOLockLock(gHighPoolLock);
++	used = gHighPoolUsed;
++	IOLockUnlock(gHighPoolLock);
++	return gHighPoolCap > used ? gHighPoolCap - used : 0;
++}
+ 
+ static bool
+@@ -1080,7 +1094,13 @@
+ 		IOMemoryDescriptor *md = NULL;
+ 		if (pa == 0) {
+-			if (!fSystem || !sweet_gpu_high_alloc(len, &md)) {
+-				return kIOReturnNoMemory;
+-			}
+-		} else {
++			/* 0359: the low pool runs out under the compositor's textures first; then every client,
++			 * not only backboardd/SpringBoard, may take the buffer from the XNU-managed high pool.
++			 * Other clients must keep sweetgpuhighresv MB (default 256) of it for the compositor. */
++			uint32_t keep_mb = 256;
++			PE_parse_boot_argn("sweetgpuhighresv", &keep_mb, sizeof(keep_mb));
++			if ((!fSystem && sweet_gpu_high_avail() < len + ((uint64_t)keep_mb << 20)) ||
++			    !sweet_gpu_high_alloc(len, &md)) {
++				return kIOReturnNoMemory;
++			}
++		} else {
+ 			md = IOMemoryDescriptor::withPhysicalAddress(pa, len, kIODirectionInOut);
