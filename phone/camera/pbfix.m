@@ -150,6 +150,7 @@ static NSURL *hook_baseurl(id self, SEL _cmd)
 static id (*orig_lockds)(id, SEL, NSError **);
 static id hook_lockds(id self, SEL _cmd, NSError **errp)
 {
+    pblog("lock_dataStoreWithError ENTER self=%p", self);
     NSError *e = nil;
     NSError **p = errp ? errp : &e;
     id r = orig_lockds(self, _cmd, p);
@@ -300,11 +301,91 @@ static BOOL hook_finalize(id self, SEL _cmd, id handler, id *outEvents, NSError 
     if ([self respondsToSelector:rsel]) {
         role = ((id (*)(id, SEL))objc_msgSend)(self, rsel);
     }
+    pblog("PBFPosterRoleCoordinator finalize ENTER role=%s", objstr(role));
     NSError *e = nil;
     NSError **p = errp ? errp : &e;
     BOOL r = orig_finalize ? orig_finalize(self, _cmd, handler, outEvents, p) : NO;
     pblog("PBFPosterRoleCoordinator finalize role=%s -> %d events=%p err=%s",
           objstr(role), r, outEvents ? (void *)(*outEvents) : NULL, errstr(*p));
+    return r;
+}
+
+// ---------------------------------------------------------------------------
+// 378 breadcrumbs: locate where PBFPosterExtensionDataStore init stalls
+// ---------------------------------------------------------------------------
+static void (*orig_snap_init)(id, SEL, id, id, id);
+static id hook_snap_init(id self, SEL _cmd, id a, id b, id c)
+{
+    pblog("PBFPosterSnapshotManager init ENTER");
+    id r = orig_snap_init ? orig_snap_init(self, _cmd, a, b, c) : nil;
+    pblog("PBFPosterSnapshotManager init EXIT r=%p cls=%s", r, r ? object_getClassName(r) : "(nil)");
+    return r;
+}
+static id (*orig_meta_init)(id, SEL, id);
+static id hook_meta_init(id self, SEL _cmd, id url)
+{
+    pblog("PRDownloadablePosterAppMetadataProvider init ENTER url=%s", objstr(url));
+    id r = orig_meta_init ? orig_meta_init(self, _cmd, url) : nil;
+    pblog("PRDownloadablePosterAppMetadataProvider init EXIT r=%p cls=%s", r, r ? object_getClassName(r) : "(nil)");
+    return r;
+}
+static id (*orig_appmgr_init)(id, SEL, id);
+static id hook_appmgr_init(id self, SEL _cmd, id installer)
+{
+    pblog("PFDownloadablePosterAppManager init ENTER");
+    id r = orig_appmgr_init ? orig_appmgr_init(self, _cmd, installer) : nil;
+    pblog("PFDownloadablePosterAppManager init EXIT r=%p cls=%s", r, r ? object_getClassName(r) : "(nil)");
+    return r;
+}
+static void (*orig_setup_ext_env)(id, SEL);
+static void hook_setup_ext_env(id self, SEL _cmd)
+{
+    pblog("PBDS _setupExtensionEnvironment ENTER");
+    if (orig_setup_ext_env) orig_setup_ext_env(self, _cmd);
+    pblog("PBDS _setupExtensionEnvironment EXIT");
+}
+static void (*orig_setup_ext_prov)(id, SEL);
+static void hook_setup_ext_prov(id self, SEL _cmd)
+{
+    pblog("PBDS _setupExtensionProvider ENTER");
+    if (orig_setup_ext_prov) orig_setup_ext_prov(self, _cmd);
+    pblog("PBDS _setupExtensionProvider EXIT");
+}
+static void (*orig_offload_ext)(id, SEL);
+static void hook_offload_ext(id self, SEL _cmd)
+{
+    pblog("PBDS _offloadUnusedExtensions ENTER");
+    if (orig_offload_ext) orig_offload_ext(self, _cmd);
+    pblog("PBDS _offloadUnusedExtensions EXIT");
+}
+static void (*orig_setup_gallery_env)(id, SEL);
+static void hook_setup_gallery_env(id self, SEL _cmd)
+{
+    pblog("PBDS _setupGalleryEnvironment ENTER");
+    if (orig_setup_gallery_env) orig_setup_gallery_env(self, _cmd);
+    pblog("PBDS _setupGalleryEnvironment EXIT");
+}
+static void (*orig_setup_debug_view)(id, SEL);
+static void hook_setup_debug_view(id self, SEL _cmd)
+{
+    pblog("PBDS _setupDebugViewFactory ENTER");
+    if (orig_setup_debug_view) orig_setup_debug_view(self, _cmd);
+    pblog("PBDS _setupDebugViewFactory EXIT");
+}
+static id (*orig_build_ext_prov)(id, SEL);
+static id hook_build_ext_prov(id self, SEL _cmd)
+{
+    pblog("PBDS buildExtensionProvider ENTER");
+    id r = orig_build_ext_prov ? orig_build_ext_prov(self, _cmd) : nil;
+    pblog("PBDS buildExtensionProvider EXIT r=%p cls=%s", r, r ? object_getClassName(r) : "(nil)");
+    return r;
+}
+static id (*orig_cur_gallery_cfg)(id, SEL);
+static id hook_cur_gallery_cfg(id self, SEL _cmd)
+{
+    pblog("PBDS currentGalleryConfiguration ENTER");
+    id r = orig_cur_gallery_cfg ? orig_cur_gallery_cfg(self, _cmd) : nil;
+    pblog("PBDS currentGalleryConfiguration EXIT r=%p cls=%s", r, r ? object_getClassName(r) : "(nil)");
     return r;
 }
 
@@ -336,6 +417,20 @@ static void pbfix_init(void)
         swizzle_class(iph, "initialPosterConfigurationsWithModelCoordinatorProvider:role:", (IMP)hook_initposters, (IMP *)&orig_initposters);
         Class rc = objc_getClass("PBFPosterRoleCoordinator");
         swizzle(rc, "finalizeChangesWithChangeHandler:outEvents:error:", (IMP)hook_finalize, (IMP *)&orig_finalize);
+        Class snap = objc_getClass("PBFPosterSnapshotManager");
+        swizzle(snap, "initWithRuntimeAssertionProvider:modelCoordinatorProvider:applicationStateMonitor:", (IMP)hook_snap_init, (IMP *)&orig_snap_init);
+        Class meta = objc_getClass("PRDownloadablePosterAppMetadataProvider");
+        swizzle(meta, "initWithMetadataDirectoryURL:", (IMP)hook_meta_init, (IMP *)&orig_meta_init);
+        Class appmgr = objc_getClass("PFDownloadablePosterAppManager");
+        swizzle(appmgr, "initWithAppInstaller:", (IMP)hook_appmgr_init, (IMP *)&orig_appmgr_init);
+        Class pbds = objc_getClass("PBFPosterExtensionDataStore");
+        swizzle(pbds, "_setupExtensionEnvironment", (IMP)hook_setup_ext_env, (IMP *)&orig_setup_ext_env);
+        swizzle(pbds, "_setupExtensionProvider", (IMP)hook_setup_ext_prov, (IMP *)&orig_setup_ext_prov);
+        swizzle(pbds, "_offloadUnusedExtensions", (IMP)hook_offload_ext, (IMP *)&orig_offload_ext);
+        swizzle(pbds, "_setupGalleryEnvironment", (IMP)hook_setup_gallery_env, (IMP *)&orig_setup_gallery_env);
+        swizzle(pbds, "_setupDebugViewFactory", (IMP)hook_setup_debug_view, (IMP *)&orig_setup_debug_view);
+        swizzle(pbds, "buildExtensionProvider", (IMP)hook_build_ext_prov, (IMP *)&orig_build_ext_prov);
+        swizzle(pbds, "currentGalleryConfiguration", (IMP)hook_cur_gallery_cfg, (IMP *)&orig_cur_gallery_cfg);
         pblog("ctor done");
     }
 }
