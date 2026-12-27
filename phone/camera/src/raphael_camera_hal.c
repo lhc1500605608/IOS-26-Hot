@@ -117,11 +117,12 @@ enum { AF_WATCH, AF_STEADY, AF_CLIMB, AF_SWEEP, AF_FINE_SEARCH, AF_SETTLE, AF_HO
  * sweep also lets AE settle instead of reading post-sweep exposure drift as a new decision. */
 #define AF_HOLD_CONF    0.08f
 #define AF_COOLDOWN_MS  3000
-/* 0364: the sensor's AE jumps exactly 2x between 32.8 ms/30 fps and 65.9 ms/15 fps, so a
- * 2.0x level band re-armed immediately after every low-confidence hold (388 log lines
- * 3237/3471/4186/4204/4658/4713: level ratio 2.03-2.33x). Widen to 3x. */
-#define AF_REARM_LEVEL  3.0f
-#define AF_REARM_SHARP  4.0f
+/* 0365: do not widen the brightness band (a real 2x lighting move should refocus), and let
+ * AF_HOLD wake when sharpness collapses as well as rises: pointing from a parked far scene at a
+ * near object drops sharpness, which the 0362 hold ignored, so the lens could stay parked for
+ * tens of seconds (388: hold at 579 from line 4505 to 4658). */
+#define AF_REARM_LEVEL  2.0f
+#define AF_REARM_SHARP  2.5f
 
 struct rch_af {
 	int             state;
@@ -256,7 +257,7 @@ rch_af_frame(int device, struct rch_af *af, const struct hakios_camera_frame *f,
 
 		if (!said364) {
 			said364 = true;
-			hal_say("fix_364: AF_HOLD re-arm level band 0.33..3x");
+			hal_say("fix_365: AF_HOLD wakes on sharpness rise/fall, level band 2x");
 		}
 	}
 	af->minimum = AF_NEAR;
@@ -477,12 +478,15 @@ rch_af_frame(int device, struct rch_af *af, const struct hakios_camera_frame *f,
 		bool light_changed = af->level > 0 ? level > af->level * AF_REARM_LEVEL || level < af->level / AF_REARM_LEVEL
 		    : level > 1.0f;
 		bool sharp_enough = sharpness >= AF_HOLD_CONF && sharpness >= af->sharpness * AF_REARM_SHARP;
+		/* 0365: a parked view that turns blurry (near object / new distance) must wake too. */
+		bool sharp_dropped = af->sharpness >= 0.05f && sharpness >= 0.005f &&
+		    sharpness < af->sharpness * 0.35f;
 
 		if (locked) {
 			return;
 		}
 		if (!af->now && !light_changed) {
-			if (!sharp_enough) {
+			if (!sharp_enough && !sharp_dropped) {
 				af->unlike_since = 0;
 				return;
 			}
