@@ -279,8 +279,8 @@ struct rch_stream_cfg {
 uint32_t rch_get_abi_version(void);
 
 /*
- * Opens the HAL. config_dir points at the directory holding sensor/*.json
- * (usually /redwood/fw/camera or the build-tree config/sensors).
+ * Opens the HAL. config_dir points at the directory holding the JSON sensor
+ * descriptors (usually /redwood/fw/camera or the build-tree config/sensors).
  */
 int32_t rch_hal_open(const char *config_dir, struct rch_hal **out_hal);
 void    rch_hal_close(struct rch_hal *hal);

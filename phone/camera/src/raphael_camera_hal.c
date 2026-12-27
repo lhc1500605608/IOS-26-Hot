@@ -7,8 +7,8 @@
  * controls. It knows nothing about FigCapture/CMCapture; the bridge in
  * camera_device.c supplies graph-owned pools and turns frames into metadata.
  *
- * Phase 1 note: the sensor table below mirrors config/sensors/*.json (checked
- * by tools/check_sensor_descriptors.py). Kernel-side sensor descriptors stay
+ * Phase 1 note: the sensor table below mirrors config/sensors JSON descriptors
+ * (checked by tools/check_sensor_descriptors.py). Kernel-side sensor descriptors stay
  * compiled-in on raphael; loading JSON at runtime is a Phase 2 step.
  */
 #include "raphael_camera_hal.h"
@@ -961,6 +961,11 @@ rch_worker(void *context)
 
 		uint64_t outputs_done = mach_absolute_time();
 		if (trace) {
+			if (prefetched) {
+				hal_say("Raphael HAL prefetch timing: sequence=%llu capture=%.2f wait=%.2f queued=%.2f ms",
+				    (unsigned long long)f->sequence, rch_interval_ms(capture_begin, capture_end),
+				    rch_interval_ms(read_begin, read_end), rch_interval_ms(capture_end, read_end));
+			}
 			hal_say("Raphael HAL frame timing: sequence=%llu read=%.2f stats=%.2f control=%.2f acquire=%.2f outputs=%.2f total=%.2f ms",
 			    (unsigned long long)f->sequence, rch_interval_ms(read_begin, read_end),
 			    rch_interval_ms(read_end, measured), rch_interval_ms(measured, controlled),

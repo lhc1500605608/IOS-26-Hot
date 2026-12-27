@@ -313,7 +313,7 @@ hal_on_frame(void *ctx, struct rch_stream *hs, const struct rch_frame *rf)
 	if (still && s->stills_wanted > 0) {
 		s->still_index++;
 		s->stills_wanted--;
-		say("the photograph is given (%llu so far, %u still wanted) hal=%d", (unsigned long long)++s->stills_given,
+		say("the photograph is given (%llu so far, %u still wanted) hal=1", (unsigned long long)++s->stills_given,
 		    s->stills_wanted);
 	}
 	(void)delivery_begin;
@@ -391,8 +391,8 @@ hal_on_frame(void *ctx, struct rch_stream *hs, const struct rch_frame *rf)
 			outs[i].struct_size = sizeof(outs[i]);
 			outs[i].usage = i == 2 ? RCH_OUTPUT_STILL : i == 4 ? RCH_OUTPUT_DEPTH :
 			    i == 3 ? RCH_OUTPUT_ANALYSIS : RCH_OUTPUT_PREVIEW;
-			outs[i].width = s->camera->formats[s->format_index].width;
-			outs[i].height = s->camera->formats[s->format_index].height;
+			outs[i].width = s->camera->formats[s->format_index].sensor_w;
+			outs[i].height = s->camera->formats[s->format_index].sensor_h;
 			outs[i].format = RCH_PIXEL_420F;
 			outs[i].buffer_count = 2;
 		}
