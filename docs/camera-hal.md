@@ -1,0 +1,206 @@
+# Raphael 相机 HAL 架构（v1）
+
+更新：2026-12-27
+
+## 1. 目标
+
+把相机栈从“贴着苹果 CMCapture/FigCapture 内部节点补丁”改成 Android 式的分层：
+
+- **内核通用 CAM 驱动**：只做供电/时钟/CCI/CSID/VFE/DMA 等通用动作，sensor 差异由描述符驱动。
+- **raphael_camera_hal**：用户态稳定 ABI，负责 sensor 管理、模式、request/result、3A、soft ISP、格式/旋转/缩放、buffer 环。
+- **FigCapture bridge**：保留在 `camera_device.c`，只做 `BWFigCaptureDeviceVendor` 虚拟设备/流与 CFDictionary 元数据适配，不写 ISP/传感器逻辑。
+- **inject_media.c**：只保留虚拟设备注册和跨 iOS 版本必要的兼容 fixup；逐步删掉 `BWPreviewStitcherNode`、`BWPhotoEncoderController` 等下游内部节点的补丁。
+
+目标不是重写 Camera.app，而是让 Camera.app、第三方 App、录像/无预览 `AVCaptureVideoDataOutput` 都从同一套标准相机源拿帧。
+
+## 2. 现状与目标边界
+
+现状（shim-354 基线）：
+
+```
+Camera.app
+  └─ cameracaptured / FigCapture
+       ├─ inject_media.c：大量 Fig* / BW* 私有类 hook
+       └─ camera_device.c：CMDerivedObject 虚拟 FigCaptureDevice/Stream
+            ├─ 直接读 /dev/hakios-camera (RAW10)
+            ├─ camera_isp.c：CPU 版 AE/AWB/LSC/CCM/gamma/缩放/旋转
+            └─ 直接把图交给 FigCapture 的 VideoOutputHandlers
+内核 sweet_camera.c：IMX586/S5K3T2 的供电、I2C 表、PHY/CSID/IFE 全写死在补丁里
+```
+
+问题：
+
+- `camera_device.c` 同时混合 FigCapture 属性适配、sensor 选择、3A/ISP、buffer 渲染；
+- `inject_media.c` 依赖大量苹果私有类和方法偏移（`BWPreviewStitcherNode`、`BWPhotoEncoderController` 等），换 iOS 版本或新增拍摄模式容易断；
+- sensor 参数（I2C、寄存器表、供电、MCLK、CSI PHY）散落在内核补丁，加一颗 sensor 要改多个 patch。
+
+目标：
+
+```
+Camera.app / 第三方 App / 录像 / 扫码
+        │ AVFoundation / AVCaptureSession
+        ▼
+cameracaptured / FigCapture（不改内部）
+        │ 标准 FigCaptureDevice / FigCaptureStream / CVPixelBuffer + metadata
+        ▼
+FigCapture bridge（camera_device.c 精简版）
+        │ rch_* ABI (raphael_camera_hal.h)
+        ▼
+raphael_camera_hal
+  ├─ sensor manager + descriptor loader
+  ├─ stream / request-result + control queue
+  ├─ 3A（AE/AWB/AF）与 soft ISP（当前 CPU，后续 GPU compute）
+  ├─ CVPixelBuffer/IOSurface 输出（420f/420v/BGRA/RAW10）
+  └─ 时间戳、序号、错误/恢复事件
+        │ 稳定 ioctl ABI（/dev/hakios-camera v2，兼容 v1）
+        ▼
+XNU 通用 CAM 驱动 + board profile
+  ├─ sensor descriptor（上电/时钟/I2C 16/8-bit/PHY/CSID/IFE）
+  ├─ 通用 RAW10/RAW12 抓帧、DMA/SMMU、3A 寄存器写入
+  └─ actuator（VCM / 前摄 DRV8846 升降电机）/ flash / EEPROM
+```
+
+## 3. 模块与文件布局
+
+| 路径 | 作用 | 现状/计划 |
+|---|---|---|
+| `phone/camera/include/raphael_camera_hal.h` | HAL C ABI v1 | 本次新增，暂不参与编译 |
+| `phone/camera/config/sensors/schema.json` | sensor 描述符 JSON Schema v1 | 本次新增 |
+| `phone/camera/config/sensors/imx586.json` / `s5k3t2.json` | 现有两颗 sensor 描述符 | 本次新增，作为迁移源 |
+| `phone/camera/tools/check_sensor_descriptors.py` | 描述符校验器（stdlib） | 本次新增，可用 |
+| `phone/camera/src/raphael_camera_hal.c` | HAL 实现（待建） | Phase 1 从 `camera_device.c` 抽出 |
+| `phone/camera/src/camera_device.c` | FigCapture 虚拟设备/流 bridge | Phase 1 瘦身为只调用 `rch_*` |
+| `phone/camera/src/camera_iso.c` → `camera_isp.c` | soft ISP，挂在 HAL 内部 | Phase 1 保持算法不变 |
+| `phone/camera/src/inject_media.c` | 虚拟 vendor 注册 + iOS 兼容 fixup | Phase 1 起不再加新下游 hook |
+| `xnu/patches-26/0357+`（后续） | 内核通用 CAM + descriptor 支持 | Phase 2 |
+
+## 4. HAL ABI v1 关键约定
+
+头文件：`phone/camera/include/raphael_camera_hal.h`
+
+### 4.1 对象模型
+
+- `rch_hal`：一个相机服务实例，加载描述符、管理 sensor 和独占内核设备。
+- `rch_sensor_info` / `rch_mode_info`：枚举物理 sensor 和模式（描述符向 HAL 的只读映射）。
+- `rch_stream`：一次配置的流；绑定 `sensor_id`、`mode_id`、旋转/镜像、若干输出 `rch_output_cfg`。
+- `rch_request`：调用者提交的一帧请求；携带控制参数和每个输出对应的 `CVPixelBufferRef`。
+- `rch_frame`：HAL 在 `on_frame` 回调里交付的帧；包含 `pixel_buffer` 和 metadata。
+
+### 4.2 请求/结果模型
+
+- 每帧一个 `rch_request`；`request_id` 由调用者分配，在 `rch_frame.request_id` 回显。
+- 预览/录像：调用者保持 `max_inflight`（1–4）个在途请求，`rch_stream_submit()` 不阻塞。
+- 拍照：`RCH_REQUEST_FLAG_STILL` + `RCH_CTRL_STILL_CAPTURE`，HAL 在该请求用全分辨率模式重渲染后交付 Still 输出。
+- 控制：
+  - 曝光/帧长：`RCH_CTRL_EXPOSURE_LINES` / `RCH_CTRL_FRAME_LINES`；AE 自动时用 `RCH_CTRL_AE_ENABLE`。
+  - 增益：Q16 定点（`gain * 65536`），避免浮点 ABI 差异。
+  - AF：`RCH_CTRL_FOCUS_MODE` + `RCH_CTRL_FOCUS_POSITION` / `RCH_CTRL_AF_WINDOW`。
+  - 变焦/方向：`RCH_CTRL_ZOOM`、`RCH_CTRL_ORIENTATION`、`RCH_CTRL_MIRROR`；由 HAL 在渲染时应用，不再绑 `BWPreviewStitcherNode`。
+- `rch_stream_submit()` 的 buffer 生命周期：调用者保证传入的 `CVPixelBufferRef` 已 retain；HAL 在入队时 retain，在 `on_frame` 回调返回前 release；调用者在回调内可借用，不能保存到回调外（除非自己 retain）。
+
+### 4.3 输出与格式
+
+- 逻辑输出由 `rch_output_cfg.usage` 标记：`PREVIEW` / `STILL` / `VIDEO` / `ANALYSIS` / `DEPTH` / `RAW`，不暴露 Apple 的输出名给 HAL。
+- 支持格式：`RCH_PIXEL_420F`（CoreVideo 420f）、`420V`、`BGRA8`、`RAW10`。
+- FigCapture bridge 负责把 Apple 的 `PrimaryScaler`、`SecondaryScaler`、`StillImage`、`IntermediateTap`、`Depth` 映射成对应的 `rch_output_cfg`，输出尺寸/格式由 FigCapture 的 `VideoOutputConfigurations` 决定。
+- 所有缩放、裁剪、90°/180°/270° 旋转、镜像、色彩空间转换在 HAL 内做；bridge 不做像素搬运。
+
+### 4.4 时间戳与 metadata
+
+- `rch_frame.timestamp_ns`：采集完成时刻，`mach_absolute_time` 换算为纳秒（单调，从 boot 起）。
+- `sequence`：流内单调递增；丢帧通过 `RCH_FRAME_FLAG_DROPPED` 显式标记（后续扩展）。
+- metadata 至少包含：曝光行数、帧长、模拟/数字增益 Q16、曝光纳秒、lux index、CCT、对焦位置、zoom、flags。
+- FigCapture bridge 把 `rch_frame` 映射成 `kFigCaptureStreamMetadata_*` 和 `CMTime`，字段名表继续沿用 `camera_device.c` 现有映射。
+
+### 4.5 错误语义
+
+- 无帧/暂时失败返回 `RCH_ERR_TIMEOUT`/`RCH_ERR_BUSY`，不终止流。
+- sensor/I2C/CSI/IFE 致命故障返回 `RCH_ERR_DEVICE` 并触发 `on_error`，由 HAL 负责一次重初始化；连续失败才置流为停止。
+- ABI 不匹配由 `RCH_ERR_ABI` 返回；结构体全部以 `struct_size` 开头，后续只追加字段。
+
+## 5. Sensor 描述符格式 v1
+
+Schema：`phone/camera/config/sensors/schema.json`
+示例：`imx586.json`、`s5k3t2.json`
+
+### 5.1 字段说明
+
+- `schema`：固定 `raphael-camera-sensor/1`。
+- `name` / `display_name` / `id` / `position` / `status`：sensor 身份；`id` 沿用内核现有编号（1=IMX586，2=S5K3T2），后续 OV8856/S5K3L6/GC02M1 依次分配，避免改旧值。
+- `i2c`：bus、7-bit 地址、寄存器地址宽度、数据宽度。IMX586 是 16-bit reg addr + 8-bit data（`0x1a`）；S5K3T2 是 16-bit reg addr + 16-bit data（`0x56`）。
+- `ident`：上电后读芯片 ID 的寄存器、字节序、mask、期望值。
+- `csi`：PHY 编号、lane 数、data type、virtual channel。
+- `bayer` / `bit_depth` / `orientation_deg` / `mirror` / `pixel_pitch_um`：物理安装和 RAW 属性；`orientation_deg` 只描述安装方向，不做 iPhone 格式伪装。
+- `power`：`sequencer` 指向 board profile 名称；`rails` 列出 RPMh regulator 请求约束；`mclk` 指定 MCLK 序号/频率/GPIO。内核通用 CAM 驱动按 `sequencer` 调用板级上电序列，不再为每颗 sensor 写一份。
+- `capabilities`：`ae/awb/af/ois/torch/flash/popup_motor/raw10/raw12`。
+- `modes[]`：
+  - `width`/`height`/`capture_format`/`bayer`/`bit_depth`/`max_fps`：物理模式；
+  - `line_ns`、`frame_lines_min/max`：曝光时序；迁移初期允许 `null`，Phase 2 从内核现有表填入；
+  - `gain`：`unity`、`max`、`step`、换算类型（如 `imx_analog_1024`）；
+  - `exposure`：`max_lines`、`margin`；
+  - `table`：当前指向内核既有表（`source: kernel:sweet_camera_imx586_table` 等），Phase 2 导出为独立寄存器表文件（`raphael-reg-table-v1`）并校验 `sha256`。
+- `tuning`：`/redwood/fw/camera-<sensor>.isp` 的路径与格式（`camtuning.py`）。
+- `actuator`：`lens_af`（raphael-vcm，0..1023）或 `popup_motor`（DRV8846）。
+
+### 5.2 寄存器表文件（Phase 2 落地）
+
+- 格式版本 `raphael-reg-table-v1`：头部含 magic/版本/stage 数量/条目数；条目 `{uint32 addr, uint32 value, uint32 delay_us, uint8 addr_bits, uint8 data_bits, uint8 stage}`。
+- stage 固定为：`power_on`、`mode_init`、`stream_on`、`stream_off`、`power_off`。
+- 由 `tools/camtables.py`（待写）从现有内核 C 表/Android OEM blob 导出；内核只保留通用解析器和 `stage` 执行器。
+- 校验器：`python tools/check_sensor_descriptors.py`（当前已验证 imx586/s5k3t2 两个描述符通过 schema 校验）。
+
+## 6. 迁移步骤与验收标准
+
+### Phase 0（本次完成）
+
+- 冻结 ABI v1 头文件与传感器描述符 schema v1。
+- 生成 imx586/s5k3t2 描述符初稿，标注了未知时序字段为 `null`，避免编造。
+- 不改现有构建和镜像，不改变当前 shim-354 行为。
+
+### Phase 1：提取 HAL（用户态重构，不改内核）
+
+1. 新建 `raphael_camera_hal.c`，把 `camera_device.c` 里以下内容搬过去：
+   - `cameras[]` 表 → 从描述符加载；
+   - `worker()` 的 `/dev/hakios-camera` 读写、sensor 选择、帧 header 解析、AE/AWB/AF 状态；
+   - `camera_isp.c` 调用与渲染任务；
+   - 输出 buffer 分配/回压、时间戳、序号。
+2. `camera_device.c` 只保留：
+   - CM 派生对象基类/vtable、`RequestStreams/RelinquishStreams/Start/Stop/AddAttachmentsToSampleBuffer`；
+   - 将 FigCapture 属性/格式/输出配置转成 `rch_stream_cfg` 和 `rch_request`；
+   - `rch_frame` → `CVPixelBuffer` handler + metadata 字典。
+3. 验收：
+   - 同 `shim-354` 条件跑 Camera.app：后摄/前摄预览能出帧、前后摄切换、自动快门 HEIC 落盘、几何方向正确；
+   - 日志中 `cameracaptured` 不崩溃，FPS 不低于 354 基线；
+   - 现有 `fix_375` 几何修复逻辑移到 HAL 的 rotation/crop 配置后，可删除对应 `BWPreviewStitcherNode` hook（若尚未完全等价，先保留 hook 作为双保险）。
+
+### Phase 2：内核通用 CAM + 描述符
+
+1. 内核新增 `hakios_camera_desc` 加载器（启动时从 `/redwood/fw/camera/` 读描述符/表，或编译期生成只读表）。
+2. 把 `0342–0355` 中 IMX586/S5K3T2 的上电、I2C、PHY、CSID、IFE、前摄电机代码收敛到通用驱动 + board profile。
+3. 验收：
+   - 不改用户态 ABI，IMX586/S5K3T2 抓帧行为与当前一致；
+   - 增加第三颗 sensor 只需新增一个 JSON + 一张寄存器表，不改内核 C 代码（以 OV8856 为试点）。
+   - 保持原有恢复/降级路径：任何新描述符解析失败时仍能走旧的静态构建路径（编译开关或保留旧函数）。
+
+### Phase 3：统一预览/拍照/录像并去掉下游 hook
+
+1. 预览、StillImage、录像走同一 HAL stream/request 管线；不同输出只是 `rch_output_cfg` 不同。
+2. 让无预览的 `AVCaptureVideoDataOutput`/CLI 会话也能工作：HAL 不依赖 FigCapture 的 preview sink pipeline 存在。
+3. 验收：
+   - Camera.app 预览、拍照、录像模式均可工作；
+   - 第三方 `AVCaptureVideoDataOutput` 测试 App 能拿到帧，无 `Output can't be nil`；
+   - `inject_media.c` 中 `BWPreviewStitcherNode`、`BWPhotoEncoderController`、`BWUBNode` 等补丁可作为可选兼容层默认关闭；
+   - 所有输出尺寸由 HAL 标准 stream 配置产生，Camera.app 不再触发不支持模式。
+
+### Phase 4：多摄与画质/性能
+
+1. 在描述符体系加入 OV8856（2x tele）、S5K3L6（超广角）、GC02M1（景深/微距）并定义设备角色/逻辑多摄映射。
+2. 把 soft ISP 热点（demosaic、缩放、CCM/LSC、YUV 转换）逐步移到 Adreno 640 的 Turnip compute；CPU 版作为 fallback。
+3. 前摄 `camera-s5k3t2.isp` tuning 从 Android persist 校准数据生成；补 LSC/CCM，再验收前后摄画质/FPS。
+
+## 7. 迁移原则
+
+- 每阶段独立可回滚：可用 boot-arg/overlay marker 在旧路径与 HAL 新路径间切换。
+- 不把测试/诊断代码放进正式 overlay；调试日志继续走 `/private/var/local/hakios.debug` 门控。
+- 任何阶段都不能破坏已打通的相机/音频/蓝牙/SIM/Wi-Fi 等硬件服务；不自动重启设备。
+- 每次实机验收只改一个变量，日志保留最少必要信息。
