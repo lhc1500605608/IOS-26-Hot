@@ -199,7 +199,7 @@ python3 fix_364.py
 grep -q 'fix364_delegate_sbuf' src/inject_media.c || { echo 'fix_364 encoder delegate hooks missing'; exit 1; }
 grep -q 'fix364_ctrl_process' src/inject_media.c || { echo 'fix_364 controller hooks missing'; exit 1; }
 python3 fix_365.py
-grep -q 'fix_365: reservation keeps' src/camera_device.c || { echo 'fix_365 reservation no-preempt missing'; exit 1; }
+grep -q 'fix_365: a reservation keeps' src/camera_device.c || { echo 'fix_365 reservation no-preempt missing'; exit 1; }
 grep -q 'fix363_say_attachments' src/inject_media.c || { echo 'fix_363 encoder diagnostics missing'; exit 1; }
 grep -q 'fix363_encoder_error_original' src/inject_media.c || { echo 'fix_363 encoder error hook missing'; exit 1; }
 grep -q 'fix_368: no stream settings' src/inject_media.c || { echo 'fix_368 stream settings fallback missing'; exit 1; }

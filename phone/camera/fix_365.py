@@ -9,7 +9,7 @@
 # stop the other stream and switch sensors; a reservation pre-warms only when the sensor is idle.
 p = 'src/camera_device.c'
 s = open(p).read()
-if 'fix_365: reservation keeps' not in s:
+if 'fix_365: a reservation keeps' not in s:
     old = """\tif (s->running) {
 \t\treturn 0;
 \t}
