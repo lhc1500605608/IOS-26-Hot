@@ -247,7 +247,7 @@ rch_af_frame(int device, struct rch_af *af, const struct hakios_camera_frame *f,
 	if (position_feedback && af->warm_check) {
 		af->warm_check = false;
 		if (af->sharpness > 0 && sharpness >= af->sharpness * 0.85f && sharpness <= af->sharpness * 1.5f &&
-		    level > af->level * 0.7f && level < af->level * 1.4f) {
+		    level > af->level * 0.5f && level < af->level * 2.0f) {
 			af->state = AF_WATCH;
 			af->now = af->sweep = false;
 			af->sharpness = sharpness;
@@ -259,8 +259,8 @@ rch_af_frame(int device, struct rch_af *af, const struct hakios_camera_frame *f,
 	}
 	switch (af->state) {
 	case AF_WATCH:
-		if (locked || (af->sharpness > 0 && sharpness > af->sharpness * 0.6f && level > af->level * 0.7f &&
-		    level < af->level * 1.4f)) {
+		if (locked || (af->sharpness > 0 && sharpness > af->sharpness * 0.6f && level > af->level * 0.5f &&
+		    level < af->level * 2.0f)) {
 			af->unlike = 0;
 			af->unlike_since = 0;
 			return;
@@ -280,6 +280,15 @@ rch_af_frame(int device, struct rch_af *af, const struct hakios_camera_frame *f,
 		af->last_level = level;
 		return;
 	case AF_STEADY:
+		if (locked) {
+			/* 0361: a manual/locked focus holds where it is and never starts a search. */
+			af->state = AF_WATCH;
+			af->sharpness = sharpness;
+			af->level = level;
+			af->unlike = 0;
+			af->unlike_since = af->steady_since = 0;
+			return;
+		}
 		if (fabsf(sharpness - af->last_sharpness) < 0.15f * af->last_sharpness &&
 		    fabsf(level - af->last_level) < 0.1f * af->last_level) {
 			af->steady++;
@@ -297,24 +306,21 @@ rch_af_frame(int device, struct rch_af *af, const struct hakios_camera_frame *f,
 			return;
 		}
 		af->now = false;
-		if (af->sweep) {
-			af->sweep = false;
-			af->state = AF_SWEEP;
-			af->best_sharpness = -1;
-			af->worse = 0;
-			af->steps = 0;
-			af->way = af->at - af->minimum < af->maximum - af->at ? 1 : -1;
-			rch_af_go(device, af, af->way > 0 ? af->minimum : af->maximum);
-			return;
-		}
-		af->state = AF_CLIMB;
-		af->best = af->start = af->at;
-		af->best_sharpness = sharpness;
-		af->way = af->at + AF_STEP > af->maximum ? -1 : 1;
-		af->turned = false;
+		af->sweep = false;
+		/*
+		 * 0361: every refocus is a full sweep of the range, like the 382 trace's
+		 * AutoFocusNow sweep. The dark-scene curve is unimodal and its peak is
+		 * far above the noise floor, while the local climb -- started from a
+		 * noisy single-frame dip -- walked onto noise (504, 0.186; 408, 0.103)
+		 * and parked the lens there. A full scan is ~9 samples at AF_STEP; the
+		 * fine search then refines around the best one.
+		 */
+		af->state = AF_SWEEP;
+		af->best_sharpness = -1;
 		af->worse = 0;
 		af->steps = 0;
-		rch_af_go(device, af, (uint32_t)((int)af->at + af->way * AF_STEP));
+		af->way = af->at - af->minimum < af->maximum - af->at ? 1 : -1;
+		rch_af_go(device, af, af->way > 0 ? af->minimum : af->maximum);
 		return;
 	case AF_CLIMB: {
 		int next = (int)af->at + af->way * AF_STEP;
@@ -349,11 +355,9 @@ rch_af_frame(int device, struct rch_af *af, const struct hakios_camera_frame *f,
 		if (sharpness > af->best_sharpness) {
 			af->best = af->at;
 			af->best_sharpness = sharpness;
-			af->worse = 0;
-		} else if (sharpness < af->best_sharpness * 0.85f) {
-			af->worse++;
 		}
-		if (af->worse < 2 && (int)af->at + af->way * AF_STEP >= (int)af->minimum &&
+		/* 0361: no early stop -- finish the range so one noise spike cannot end it. */
+		if ((int)af->at + af->way * AF_STEP >= (int)af->minimum &&
 		    (int)af->at + af->way * AF_STEP <= (int)af->maximum) {
 			rch_af_go(device, af, (uint32_t)((int)af->at + af->way * AF_STEP));
 			return;
