@@ -642,8 +642,20 @@ rch_render_into(CVPixelBufferRef pb, const struct isp *isp, const struct hakios_
 	struct isp frame_isp = *isp;
 
 	frame_isp.preview = !still;
-	struct rch_render_job job = { &frame_isp, f, raw, pb, pf, width, height, 8, still && pf != PF_BGRA, NULL, NULL, 0 };
+	struct rch_render_job job = { &frame_isp, f, raw, pb, pf, width, height, 32, still && pf != PF_BGRA, NULL, NULL, 0 };
 	uint8_t *picture8 = NULL;
+
+	{
+		/* fix_366: 8 coarse chunks let the four little cores set the tail; 32 chunks let the
+		 * big cores steal work and cut the preview render (median ~20 ms) comfortably under
+		 * the 33 ms sensor frame boundary. */
+		static bool said_pieces;
+
+		if (!said_pieces) {
+			said_pieces = true;
+			hal_say("fix_366: preview render pieces=%u build=-O3", job.pieces);
+		}
+	}
 
 	if (pf == PF_PF20 || pf == PF_XF20 || pf == PF_X420) {
 		job.row8 = ((size_t)width + 63) & ~(size_t)63;

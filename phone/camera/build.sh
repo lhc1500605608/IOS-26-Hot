@@ -253,7 +253,7 @@ codesign -f -s - out/libpbfix.dylib
 "$CC" -O2 -Wall -fobjc-arc -Isrc -framework Foundation -framework ImageIO -framework CoreGraphics -o out/heic_probe src/camera_heictest.m
 strip -x out/heic_probe
 codesign -f -s - out/heic_probe
-"$CC" -O2 -Wall -dynamiclib -install_name /usr/local/lib/libhakios.media.dylib -Isrc -Iinclude \
+"$CC" -O3 -fno-math-errno -fno-trapping-math -Wall -dynamiclib -install_name /usr/local/lib/libhakios.media.dylib -Isrc -Iinclude \
 	-framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface -lobjc \
 	-o out/libhakios.media.dylib src/inject_media.c src/camera_device.c src/camera_isp.c src/raphael_camera_hal.c -lm
 strip -x out/libhakios.media.dylib
