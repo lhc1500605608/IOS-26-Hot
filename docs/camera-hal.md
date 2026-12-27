@@ -179,6 +179,14 @@ Schema：`phone/camera/config/sensors/schema.json`
    - 后摄拍照 5 张 StillImage 帧（4224×3168 420f）→ 编码 3845 ms → `DCIM/100APPLE/IMG_0018.HEIC`（721,406 B，解码 3024×4032，笔记本实景非黑图）；
    - 残留：拍照编码完成后 teardown 阶段出现 `BWPhotoEncoderNode handleNodeError err:-16800 captureID:29` / `encoder controller cancel #3`，待下一步清理；
    - 现有 `fix_375` 几何修复先保留作双保险，验证 HAL 等价后再决定是否删除下游 hook。
+5. 内核 VCM 自动对焦（`0358-sweet-raphael-camera-vcm.patch`，2026-12-27 实机验证）：
+   - 新增 `bsd/dev/sweet_camera_vcm.h`：DW9763 走 CCI0 `0x0c`，GPIO83 控制 VAF 供电，DAC 180..579，每步 ≤32 且带 idle，写入后回读校验，deinit ramp 到 0；
+   - 帧头回填 focus 与 range magic `0x41465231,180,579`，对齐 HAL `position_feedback`；
+   - 实机日志（shim-382）：`DW9763 probe ... MATCH`、`VCM ready on CCI0 0x0c; SAC range=180..579 park=180`、`vcm=1 vcm-moves=76`；媒体日志 `focus: sweep` 峰值 DAC 372、`the lens at 372 after 13 moves`；对焦后的照片 0019/0022 清晰。
+6. 流启动不再抢占（`fix_365`，2026-12-27）：
+   - `stream_begin(o, false)`（RequestStreams 预约）在另一路流已运行时直接返回，不再停流/切换 sensor；只有 graph start（`graph=true`）才停旧流并起新流；
+   - 修复每次打开相机都出现的 back→front→back 空转（`the Back Camera's frames stop for the Front Camera's`、前摄约 27 帧空跑、580–715 ms 停流）；
+   - 新库 `camera-userland-204`（`libhakios.media.dylib` 244,032 B，md5 `0d1c5d9a25e2ce72436c844f1c44221a`），已打进 shim-384，待实机验收。
 
 ### Phase 2：内核通用 CAM + 描述符
 
