@@ -207,6 +207,8 @@ grep -q 'fix_369: inputForStill' src/inject_media.c || { echo 'fix_369 inputForS
 grep -q 'fix_370: manual input' src/inject_media.c || { echo 'fix_370 manual encoder input missing'; exit 1; }
 grep -q 'fix_371: state=' src/inject_media.c || { echo 'fix_371 enqueue diagnostics missing'; exit 1; }
 grep -q 'fix_372: bypass' src/inject_media.c || { echo 'fix_372 enqueue bypass missing'; exit 1; }
+grep -q 'fix_362: focus: low confidence' src/raphael_camera_hal.c || { echo 'fix_362 AF hold missing'; exit 1; }
+grep -q 'fix_362: focus: re-arm' src/raphael_camera_hal.c || { echo 'fix_362 AF re-arm missing'; exit 1; }
 grep -q 'ensure_camera_foreground' sbopen_v49.m || { echo 'sbopen v45 foreground retry missing'; exit 1; }
 grep -q 'sb_launch_camera_app' sbopen_v49.m || { echo 'sbopen v47 sblaunch missing'; exit 1; }
 grep -q 'wake_screen' sbopen_v49.m || { echo 'sbopen v47 wake missing'; exit 1; }
