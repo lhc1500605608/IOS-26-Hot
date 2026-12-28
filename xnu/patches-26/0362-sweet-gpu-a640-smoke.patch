@@ -1,0 +1,139 @@
+--- a/bsd/dev/sweet_gpu.c
++++ b/bsd/dev/sweet_gpu.c
+@@ -263,6 +263,128 @@
+ 	}
+ }
+ 
++
++/* ---- 0362: A640 Stage 1a PM4 smoke (copy + solid clear), gated by a640smoke=1 ---- */
++#define A640_SMOKE_SRC_OFF	0x1C00000ULL	/* tail of the 32 MB pool, past both staging slots */
++#define A640_SMOKE_DST_OFF	0x1C10000ULL
++#define A640_SMOKE_SCR_OFF	0x1C20000ULL
++#define A640_SMOKE_BYTES	0x4000u		/* 64 x 64 RGBA8, pitch 0x100 */
++#define A640_SMOKE_IB_OFF	0x1C30000ULL
++
++static const uint32_t a640_smoke_copy[] = {
++	0x70460001u,0x00000031u,0x40bb0801u,0x000fffffu,0x70268000u,0x48980401u,0x0000001fu,0x40980501u,
++	0x00000001u,0x40a0f801u,0x00000001u,0x40b60001u,0x00008000u,0x40860001u,0x00000000u,0x40ae0301u,
++	0x00000420u,0x40ae0001u,0x00000000u,0x40be0401u,0x00000000u,0x48960001u,0x02000000u,0x400e1201u,
++	0x00000001u,0x408e0101u,0x00000001u,0x408e0401u,0x04100000u,0x48ae0401u,0x00000000u,0x40ae0f01u,
++	0x0000003fu,0x40b60501u,0x00000044u,0x48be0001u,0x00000080u,0x40be0101u,0x00000000u,0x48ab2001u,
++	0x00000000u,0x48b18201u,0x00000000u,0x48bb1101u,0x00000000u,0x40a9a801u,0x00000000u,0x40ab0001u,
++	0x00000005u,0x48a00901u,0x00000003u,0x48881101u,0x00000010u,0x40811001u,0x00000000u,0x48881801u,
++	0x00000000u,0x40881901u,0x00000000u,0x40881a01u,0x00000000u,0x48881b01u,0x00000000u,0x40881c01u,
++	0x00000000u,0x48881d01u,0x00000000u,0x48881e01u,0x00000000u,0x4888f001u,0x00000000u,0x40923601u,
++	0x00000000u,0x48930001u,0x00000000u,0x48930601u,0x00000001u,0x40b18301u,0x00000000u,0x4080af01u,
++	0x00000000u,0x40809901u,0x00000000u,0x40980a01u,0x00000000u,0x48921001u,0x00000000u,0x40921101u,
++	0x00000000u,0x40960201u,0x00000000u,0x409e7201u,0x00000000u,0x40b30901u,0x000000a2u,0x48b98601u,
++	0x000000fcu,0x40a00701u,0x00000000u,0x40886401u,0x00000000u,0x48b80001u,0x00000102u,0x408e0701u,
++	0x10000000u,0x48b30202u,0x11c20800u,0x00000000u,0x40b18002u,0x11c20800u,0x00000000u,0x70460004u,
++	0x0000001du,0x11c20900u,0x00000000u,0x00000000u,0x70460001u,0x00000019u,0x70460001u,0x00000031u,
++	0x70268000u,0x488c0101u,0x00000000u,0x408c0001u,0x00f03000u,0x48840001u,0x00f03000u,0x48acc001u,
++	0x0000f180u,0x48840502u,0x00000000u,0x003f003fu,0x40840104u,0x00000000u,0x00003f00u,0x00000000u,
++	0x00003f00u,0x48b4c085u,0x00500430u,0x00200040u,0x11c00000u,0x00000000u,0x00000800u,0x48b4ca83u,
++	0x11c00000u,0x00000000u,0x00000000u,0x408c1704u,0x00000430u,0x11c10000u,0x00000000u,0x00000004u,
++	0x488c2083u,0x11c10000u,0x00000000u,0x00000000u,0x702c0001u,0x00000003u,0x70460004u,0x0000001du,
++	0x11c20900u,0x00000000u,0x00000000u,0x70460004u,0x0000001cu,0x11c20900u,0x00000000u,0x00000000u,
++	0x70460004u,0x00000004u,0x11c20900u,0x00000000u,0x00000000u,
++};
++static const uint32_t a640_smoke_clear[] = {
++	0x70460001u,0x00000031u,0x40bb0801u,0x000fffffu,0x70268000u,0x48980401u,0x0000001fu,0x40980501u,
++	0x00000001u,0x40a0f801u,0x00000001u,0x40b60001u,0x00008000u,0x40860001u,0x00000000u,0x40ae0301u,
++	0x00000420u,0x40ae0001u,0x00000000u,0x40be0401u,0x00000000u,0x48960001u,0x02000000u,0x400e1201u,
++	0x00000001u,0x408e0101u,0x00000001u,0x408e0401u,0x04100000u,0x48ae0401u,0x00000000u,0x40ae0f01u,
++	0x0000003fu,0x40b60501u,0x00000044u,0x48be0001u,0x00000080u,0x40be0101u,0x00000000u,0x48ab2001u,
++	0x00000000u,0x48b18201u,0x00000000u,0x48bb1101u,0x00000000u,0x40a9a801u,0x00000000u,0x40ab0001u,
++	0x00000005u,0x48a00901u,0x00000003u,0x48881101u,0x00000010u,0x40811001u,0x00000000u,0x48881801u,
++	0x00000000u,0x40881901u,0x00000000u,0x40881a01u,0x00000000u,0x48881b01u,0x00000000u,0x40881c01u,
++	0x00000000u,0x48881d01u,0x00000000u,0x48881e01u,0x00000000u,0x4888f001u,0x00000000u,0x40923601u,
++	0x00000000u,0x48930001u,0x00000000u,0x48930601u,0x00000001u,0x40b18301u,0x00000000u,0x4080af01u,
++	0x00000000u,0x40809901u,0x00000000u,0x40980a01u,0x00000000u,0x48921001u,0x00000000u,0x40921101u,
++	0x00000000u,0x40960201u,0x00000000u,0x409e7201u,0x00000000u,0x40b30901u,0x000000a2u,0x48b98601u,
++	0x000000fcu,0x40a00701u,0x00000000u,0x40886401u,0x00000000u,0x48b80001u,0x00000102u,0x408e0701u,
++	0x10000000u,0x48b30202u,0x11c20800u,0x00000000u,0x40b18002u,0x11c20800u,0x00000000u,0x70460004u,
++	0x0000001du,0x11c20900u,0x00000000u,0x00000000u,0x70460001u,0x00000019u,0x70460001u,0x00000031u,
++	0x70268000u,0x488c0101u,0x00000000u,0x408c0001u,0x00f03080u,0x48840001u,0x00f03080u,0x48acc001u,
++	0x0000f180u,0x48840502u,0x00000000u,0x003f003fu,0x408c1704u,0x00000430u,0x11c10000u,0x00000000u,
++	0x00000004u,0x488c2083u,0x11c10000u,0x00000000u,0x00000000u,0x488c2c04u,0x000000ffu,0x00000000u,
++	0x00000000u,0x000000ffu,0x702c0001u,0x00000000u,0x70460004u,0x0000001du,0x11c20900u,0x00000000u,
++	0x00000000u,0x70460004u,0x0000001cu,0x11c20900u,0x00000000u,0x00000000u,0x70460004u,0x00000004u,
++	0x11c20900u,0x00000000u,0x00000000u,
++};
++
++static void
++a640_smoke_run(void)
++{
++	uint32_t on = 0;
++	PE_parse_boot_argn("a640smoke", &on, sizeof(on));
++	if (!on) {
++		return;
++	}
++	static uint8_t src[A640_SMOKE_BYTES], dst[A640_SMOKE_BYTES];
++	static uint8_t zero[0x1000];
++	for (uint32_t y = 0; y < 64; y++) {
++		for (uint32_t x = 0; x < 64; x++) {
++			uint8_t *q = &src[y * 0x100 + x * 4];
++			bool even = (((x / 8) + (y / 8)) & 1) != 0;
++			q[0] = even ? 0x20 : 0xf0;
++			q[1] = 0x40;
++			q[2] = even ? 0xf0 : 0x20;
++			q[3] = 0xff;
++		}
++	}
++	memset(dst, 0, sizeof(dst));
++	memset(zero, 0, sizeof(zero));
++	a6_write(a6_pool_pa(&gpu, A640_SMOKE_SRC_OFF), src, sizeof(src));
++	a6_write(a6_pool_pa(&gpu, A640_SMOKE_DST_OFF), dst, sizeof(dst));
++	a6_write(a6_pool_pa(&gpu, A640_SMOKE_SCR_OFF), zero, sizeof(zero));
++	a6_write(a6_pool_pa(&gpu, A640_SMOKE_IB_OFF), a640_smoke_copy, sizeof(a640_smoke_copy));
++	int rc = a6_submit_ib(&gpu, a6_pool_va(A640_SMOKE_IB_OFF),
++	    (uint32_t)(sizeof(a640_smoke_copy) / 4), 2000);
++	a6_read(a6_pool_pa(&gpu, A640_SMOKE_DST_OFF), dst, sizeof(dst));
++	uint32_t bad = 0, first = 0xFFFFFFFFu;
++	for (uint32_t i = 0; i < sizeof(dst); i++) {
++		if (dst[i] != src[i]) {
++			if (bad == 0) {
++				first = i;
++			}
++			bad++;
++		}
++	}
++	uint32_t dw0 = ((const uint32_t *)(const void *)dst)[0];
++	a6_log("A640SMOKE: copy rc=%d bad=%u/%u first=0x%x dw0=0x%08x %s\n", rc, bad,
++	    (unsigned)sizeof(dst), first, dw0, (rc == 0 && bad == 0) ? "PASS" : "FAIL");
++
++	memset(dst, 0xA5, sizeof(dst));
++	memset(zero, 0, sizeof(zero));
++	a6_write(a6_pool_pa(&gpu, A640_SMOKE_DST_OFF), dst, sizeof(dst));
++	a6_write(a6_pool_pa(&gpu, A640_SMOKE_SCR_OFF), zero, sizeof(zero));
++	a6_write(a6_pool_pa(&gpu, A640_SMOKE_IB_OFF), a640_smoke_clear, sizeof(a640_smoke_clear));
++	rc = a6_submit_ib(&gpu, a6_pool_va(A640_SMOKE_IB_OFF),
++	    (uint32_t)(sizeof(a640_smoke_clear) / 4), 2000);
++	a6_read(a6_pool_pa(&gpu, A640_SMOKE_DST_OFF), dst, sizeof(dst));
++	bad = 0;
++	first = 0xFFFFFFFFu;
++	for (uint32_t i = 0; i < sizeof(dst); i += 4) {
++		if (dst[i] != 0xff || dst[i + 1] != 0x00 || dst[i + 2] != 0x00 || dst[i + 3] != 0xff) {
++			if (bad == 0) {
++				first = i;
++			}
++			bad++;
++		}
++	}
++	dw0 = ((const uint32_t *)(const void *)dst)[0];
++	uint32_t dw1 = ((const uint32_t *)(const void *)dst)[1];
++	a6_log("A640SMOKE: clear rc=%d bad=%u/1024 first=0x%x dw0=0x%08x dw1=0x%08x %s (want ff0000ff)\n",
++	    rc, bad, first, dw0, dw1, (rc == 0 && bad == 0) ? "PASS" : "FAIL");
++}
++
+ static void
+ gpu_thread(void *arg __unused, wait_result_t wr __unused)
+ {
+@@ -272,6 +394,7 @@
+ 	int rc = a6_power_up(&gpu);
+ 	if (!rc) {
+ 		a6_unmap_high(&gpu);
++		a640_smoke_run();
+ 		gpu_ready = true;
+ 	}
+ 	lck_mtx_unlock(&sweet_gpu_lock);
