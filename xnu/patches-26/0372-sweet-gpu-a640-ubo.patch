@@ -1,6 +1,6 @@
 --- a/bsd/dev/sweet_gpu.c
 +++ b/bsd/dev/sweet_gpu.c
-@@ -847,6 +847,64 @@
+@@ -847,6 +847,69 @@
      0x00000000u,0x00000000u,0x70268000u,
  };
  
@@ -23,6 +23,11 @@
 +#define A640_CS3_IMM_BASE_VEC4 8u
 +#define A640_CS3_IMM_COUNT 3u
 +static const uint32_t a640_cs3_imm[] = {0x00000003u,0x00000005u,0x00000007u};
++#define A640_CS3_IN_OFF 0x1c6a000ULL
++#define A640_CS3_OUT_OFF 0x1c6a400ULL
++#define A640_CS3_UBO_OFF 0x1c6a800ULL
++#define A640_CS3_DESC_OFF 0x1c6ac00ULL
++#define A640_CS3_BIN_OFF 0x1c6b000ULL
 +#define A640_CS3_IN_IOVA 0x11c6a000ULL
 +#define A640_CS3_OUT_IOVA 0x11c6a400ULL
 +#define A640_CS3_UBO_IOVA 0x11c6a800ULL
@@ -65,7 +70,7 @@
  static void
  a640_smoke_run(void)
  {
-@@ -1172,6 +1230,56 @@
+@@ -1172,6 +1235,56 @@
  			    cs2_out[0], cs2_out[63], cs2_pass ? "PASS" : "FAIL");
  			rc = cs2_rc;
  		}
