@@ -1,0 +1,18 @@
+name: probe-labels
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: runner label
+        required: true
+jobs:
+  probe:
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 2
+    steps:
+      - run: |
+          uname -m
+          sw_vers
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app 2>/dev/null | sort | tail -5
+          ls -d /Library/Developer/KDKs/* 2>/dev/null || true
