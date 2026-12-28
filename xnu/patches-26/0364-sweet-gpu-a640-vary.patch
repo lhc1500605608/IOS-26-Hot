@@ -118,7 +118,7 @@
  static void
  a640_smoke_run(void)
  {
-@@ -516,6 +627,54 @@
+@@ -516,6 +627,60 @@
  		a6_log("A640SMOKE: tri rc=%d green=%u/4096 other=%u center=0x%08x first=0x%x dw0=0x%08x %s (want 0xff00ff00, ~865 px, center green)\n",
  		    rc, green, other, center, first_other, dw_first,
  		    (rc == 0 && center == 0xFF00FF00u && green >= 400 && green <= 1400) ? "PASS" : "FAIL");
@@ -157,17 +157,23 @@
 +			const uint8_t *c = dst + (32 * 64 + 32) * 4;
 +			uint32_t center = ((const uint32_t *)(const void *)c)[0];
 +			uint32_t dw_first = ((const uint32_t *)(const void *)dst)[0];
-+			int ir = c[0], ig = c[1], ib = c[2];
-+			int ilo = ir < ig ? ir : ig;
-+			ilo = ilo < ib ? ilo : ib;
-+			int ihi = ir > ig ? ir : ig;
-+			ihi = ihi > ib ? ihi : ib;
-+			int cdiff = ihi - ilo;
++			int ic0 = c[0], ic1 = c[1], ic2 = c[2];
++			int ilo = ic0 < ic1 ? ic0 : ic1;
++			ilo = ilo < ic2 ? ilo : ic2;
++			int ihi = ic0 > ic1 ? ic0 : ic1;
++			ihi = ihi > ic2 ? ihi : ic2;
++			int imid = ic0 + ic1 + ic2 - ilo - ihi;
++			/* Pixel (32,32) is midway between the base y=11.2 and apex y=52.8
++			 * of the 64x64 viewport triangle: barycentric weights are
++			 * 0.25/0.25/0.5 regardless of framebuffer Y orientation, so the
++			 * interpolated colour has one ~0x80 channel and two ~0x40 channels
++			 * (channel swap R/B does not change the sorted values). */
 +			bool pass = rc == 0 && rendered >= 400 && rendered <= 1400 &&
 +			    red >= 60 && green_dom >= 60 && blue >= 60 &&
-+			    c[3] == 0xff && ir >= 0x40 && ir <= 0x70 &&
-+			    ig >= 0x40 && ig <= 0x70 && ib >= 0x40 && ib <= 0x70 && cdiff <= 16;
-+			a6_log("A640SMOKE: vary rc=%d rendered=%u rgb_dom=%u/%u/%u gray=%u center=0x%08x dw0=0x%08x %s (want center ~0xff555555, RGB interpolation)\n",
++			    c[3] == 0xff && ilo >= 0x30 && ilo <= 0x50 &&
++			    imid >= 0x30 && imid <= 0x50 && (imid - ilo) <= 12 &&
++			    ihi >= 0x68 && ihi <= 0x98 && (ihi - imid) >= 30;
++			a6_log("A640SMOKE: vary rc=%d rendered=%u rgb_dom=%u/%u/%u gray=%u center=0x%08x dw0=0x%08x %s (want sorted center ~0x40/0x40/0x80 barycentric RGB, alpha ff)\n",
 +			    rc, rendered, red, green_dom, blue, gray, center, dw_first, pass ? "PASS" : "FAIL");
 +		}
  	}
