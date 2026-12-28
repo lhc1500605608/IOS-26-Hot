@@ -113,7 +113,7 @@
 +	bad = 0;
 +	first = 0xFFFFFFFFu;
 +	for (uint32_t i = 0; i < sizeof(dst); i += 4) {
-+		if (dst[i] != 0xff || dst[i + 1] != 0x00 || dst[i + 2] != 0x00 || dst[i + 3] != 0xff) {
++		if (dst[i] != 0x00 || dst[i + 1] != 0x00 || dst[i + 2] != 0xff || dst[i + 3] != 0xff) {
 +			if (bad == 0) {
 +				first = i;
 +			}
@@ -122,7 +122,7 @@
 +	}
 +	dw0 = ((const uint32_t *)(const void *)dst)[0];
 +	uint32_t dw1 = ((const uint32_t *)(const void *)dst)[1];
-+	a6_log("A640SMOKE: clear rc=%d bad=%u/1024 first=0x%x dw0=0x%08x dw1=0x%08x %s (want ff0000ff)\n",
++	a6_log("A640SMOKE: clear rc=%d bad=%u/1024 first=0x%x dw0=0x%08x dw1=0x%08x %s (want BGRA red ffff0000)\n",
 +	    rc, bad, first, dw0, dw1, (rc == 0 && bad == 0) ? "PASS" : "FAIL");
 +}
 +
