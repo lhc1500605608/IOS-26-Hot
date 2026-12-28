@@ -1,14 +1,16 @@
 name: probe-labels
 on:
-  workflow_dispatch:
-    inputs:
-      label:
-        description: runner label
-        required: true
+  push:
+    branches: [ci/probe-runners-2]
+    paths: ['.github/workflows/probe-labels.yml']
 jobs:
   probe:
-    runs-on: ${{ inputs.label }}
+    runs-on: ${{ matrix.label }}
     timeout-minutes: 2
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [macos-13, macos-14, macos-15, macos-15-intel, macos-26, macos-26-intel]
     steps:
       - run: |
           uname -m
