@@ -1,0 +1,11 @@
+name: probe-mini
+on:
+  push:
+    branches: [ci/probe-runners-2]
+    paths: ['.github/workflows/probe-mini.yml']
+jobs:
+  mini:
+    runs-on: macos-15-intel
+    steps:
+      - run: |
+          uname -m; sw_vers; xcodebuild -version
