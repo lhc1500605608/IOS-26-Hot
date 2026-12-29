@@ -400,7 +400,7 @@
 +static const uint32_t a640_ib4j_desc[] = {
 +    0x00060920u,0x00040004u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,
 +    0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,
-+    0x12806880u,0x00040008u,0x20001000u,0x00000001u,0x11c98000u,0x00020000u,0x00000000u,0x00000000u,
++    0x12806880u,0x00040008u,0x20002000u,0x00000001u,0x11c98000u,0x00020000u,0x00000000u,0x00000000u,
 +    0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,
 +    0x20806880u,0x00080010u,0x20008000u,0x00000001u,0x11ca0000u,0x00020000u,0x00000000u,0x00000000u,
 +    0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,0x00000000u,
@@ -635,7 +635,7 @@
 +			memset(ib5j_in, 0, sizeof(ib5j_in));
 +			for (uint32_t y = 0; y < 8u; y++) {
 +				for (uint32_t x = 0; x < 8u; x++)
-+					a640_ib4_put32(ib5j_in, (y * 8u + x) * 4u, 4u * y + x + 1u);
++					a640_ib4_put32(ib5j_in, (y * 16u + x) * 4u, 4u * y + x + 1u);
 +			}
 +			memset(ib5j_out, 0x5A, sizeof(ib5j_out));
 +			memset(zero, 0, sizeof(zero));
@@ -668,7 +668,7 @@
 +			memcpy(&ib5j_e0, &ib5j_out[4080], 4); memcpy(&ib5j_e1, &ib5j_out[4084], 4);
 +			memcpy(&ib5j_e2, &ib5j_out[4088], 4); memcpy(&ib5j_e3, &ib5j_out[4092], 4);
 +			bool ib5j_pass = ib5j_rc == 0 && ib5j_bad == 0;
-+			a6_log("A640SMOKE: cs37 rc=%d bad=%u/1024 first=%u got=0x%08x want=0x%08x out0=0x%08x,0x%08x,0x%08x,0x%08x out_end=0x%08x,0x%08x,0x%08x,0x%08x %s (air-to-nir sample_compare_depth_2d EQUAL: depth 8x8 FMT6_32_FLOAT texel=4*y+x+1, uv=((x&7)+0.5)/8, ref=texel+((x>>2)&1), expect R=1.0 iff (x&7)<4, RGB->R,G=B=A=0; sampler 0x00060920/0x00040004)\n",
++			a6_log("A640SMOKE: cs37 rc=%d bad=%u/1024 first=%u got=0x%08x want=0x%08x out0=0x%08x,0x%08x,0x%08x,0x%08x out_end=0x%08x,0x%08x,0x%08x,0x%08x %s (air-to-nir sample_compare_depth_2d EQUAL: depth 8x8 FMT6_32_FLOAT pitch=64 texel=4*y+x+1, uv=((x&7)+0.5)/8, ref=texel+((x>>2)&1), expect R=1.0 iff (x&7)<4, RGB->R,G=B=A=0; sampler 0x00060920/0x00040004)\n",
 +			    ib5j_rc, ib5j_bad, ib5j_first, ib5j_got, ib5j_want,
 +			    ib5j_o0, ib5j_o1, ib5j_o2, ib5j_o3, ib5j_e0, ib5j_e1, ib5j_e2, ib5j_e3,
 +			    ib5j_pass ? "PASS" : "FAIL");
