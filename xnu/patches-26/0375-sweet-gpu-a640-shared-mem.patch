@@ -71,7 +71,7 @@
  static void
  a640_smoke_run(void)
  {
-@@ -1527,6 +1591,42 @@
+@@ -1527,6 +1591,41 @@
  			    cs5_pass ? "PASS" : "FAIL");
  			rc = cs5_rc;
  		}
@@ -104,8 +104,7 @@
 +				}
 +			}
 +			bool cs6_pass = cs6_rc == 0 && cs6_bad == 0;
-+			a6_log("A640SMOKE: cs6 rc=%d bad=%u/128 first=%u got=0x%08x want=0x%08x out0=0x%08x out63=0x%08x out64=0x%08x out127=0x%08x %s (shared stl/ldl 512B + bar.g 128 threads, bindless SSBO slot0)
-+",
++			a6_log("A640SMOKE: cs6 rc=%d bad=%u/128 first=%u got=0x%08x want=0x%08x out0=0x%08x out63=0x%08x out64=0x%08x out127=0x%08x %s (shared stl/ldl 512B + bar.g 128 threads, bindless SSBO slot0)\n",
 +			    cs6_rc, cs6_bad, cs6_first, cs6_got, cs6_want,
 +			    cs6_out[0], cs6_out[63], cs6_out[64], cs6_out[127],
 +			    cs6_pass ? "PASS" : "FAIL");
