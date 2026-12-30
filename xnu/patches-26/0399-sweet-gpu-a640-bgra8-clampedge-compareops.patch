@@ -1,6 +1,6 @@
 --- a/bsd/dev/sweet_gpu.c
 +++ b/bsd/dev/sweet_gpu.c
-@@ -10224,6 +10224,327 @@
+@@ -10224,6 +10224,328 @@
  			rc = ib9d_rc;
  		}
  
@@ -150,10 +150,11 @@
 +				for (uint32_t x = 0; x < 16u; x++) {
 +					uint32_t k = y * 16u + x;
 +					uint32_t tx = (x + 1u < 7u) ? x + 1u : 7u;
++					uint32_t ty = (y < 7u) ? y : 7u;
 +					for (uint32_t c = 0; c < 4u; c++) {
 +						uint32_t got;
 +						memcpy(&got, &ib10c_out[k * 16u + c * 4u], 4);
-+						uint32_t want = a640_ibz_fbits_u32(a640_ibz_texel_c(tx, y & 7u, c));
++						uint32_t want = a640_ibz_fbits_u32(a640_ibz_texel_c(tx, ty, c));
 +						if (got != want) {
 +							if (ib10c_bad == 0) { ib10c_first = k * 4u + c; ib10c_got = got; ib10c_want = want; }
 +							ib10c_bad++;
@@ -167,7 +168,7 @@
 +			memcpy(&ib10c_e0, &ib10c_out[4080], 4); memcpy(&ib10c_e1, &ib10c_out[4084], 4);
 +			memcpy(&ib10c_e2, &ib10c_out[4088], 4); memcpy(&ib10c_e3, &ib10c_out[4092], 4);
 +			bool ib10c_pass = ib10c_rc == 0 && ib10c_bad == 0;
-+			a6_log("A640SMOKE: cs64 rc=%d bad=%u/1024 first=%u got=0x%08x want=0x%08x out0=0x%08x,0x%08x,0x%08x,0x%08x out_end=0x%08x,0x%08x,0x%08x,0x%08x %s (Stage10 sampler CLAMP_TO_EDGE word0=0x00060920 wrap S/T/R=1: e6b AIR const offset (1,0) 8x8 grad -> expect texel(min(x+1,7), y&7) exact; x>=7 clamps to edge column 7)\n",
++			a6_log("A640SMOKE: cs64 rc=%d bad=%u/1024 first=%u got=0x%08x want=0x%08x out0=0x%08x,0x%08x,0x%08x,0x%08x out_end=0x%08x,0x%08x,0x%08x,0x%08x %s (Stage10 sampler CLAMP_TO_EDGE word0=0x00060920 wrap S/T/R=1: e6b AIR const offset (1,0) 8x8 grad -> expect texel(min(x+1,7), min(y,7)) exact; x>=7 clamps to edge column 7, y>=8 clamps to bottom edge row 7)\n",
 +			    ib10c_rc, ib10c_bad, ib10c_first, ib10c_got, ib10c_want,
 +			    ib10c_o0, ib10c_o1, ib10c_o2, ib10c_o3, ib10c_e0, ib10c_e1, ib10c_e2, ib10c_e3,
 +			    ib10c_pass ? "PASS" : "FAIL");
