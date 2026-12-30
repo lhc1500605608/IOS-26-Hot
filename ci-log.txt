@@ -1,0 +1,68 @@
+==== failed steps ====
+build / step 11: Run actions/upload-artifact@v4
+===== JOB 163051785501 http=200 size=25657897 ===
+59891:2026-12-30T05:40:14.0190960Z Attempt 1 of 5 failed with error: Request timeout: /twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact. Retrying request in 3000 ms...
+59892:2026-12-30T05:40:22.0289490Z Attempt 2 of 5 failed with error: Request timeout: /twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact. Retrying request in 5204 ms...
+59893:2026-12-30T05:40:32.2418390Z Attempt 3 of 5 failed with error: Request timeout: /twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact. Retrying request in 6951 ms...
+59894:2026-12-30T05:40:44.2041040Z Attempt 4 of 5 failed with error: Request timeout: /twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact. Retrying request in 11191 ms...
+----- tail log-163051785501/raw.txt -----
+2026-12-30T05:41:08.5330860Z Beginning upload of artifact content to blob storage
+2026-12-30T05:41:09.5733100Z (node:14697) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-30T05:41:09.8153940Z Uploaded bytes 8388608
+2026-12-30T05:41:10.7481450Z Uploaded bytes 16777216
+2026-12-30T05:41:11.6962320Z Uploaded bytes 25165824
+2026-12-30T05:41:12.6356760Z Uploaded bytes 33554432
+2026-12-30T05:41:13.4306170Z Uploaded bytes 41943040
+2026-12-30T05:41:14.3653650Z Uploaded bytes 50331648
+2026-12-30T05:41:15.3045390Z Uploaded bytes 58720256
+2026-12-30T05:41:16.2867440Z Uploaded bytes 67108864
+2026-12-30T05:41:17.3746890Z Uploaded bytes 74603758
+2026-12-30T05:41:17.3978850Z Finished uploading artifact content to blob storage!
+2026-12-30T05:41:17.3988820Z SHA256 digest of uploaded artifact zip is 25a6344d4240fc94e659398928ac1a95f1655ffef92d4ed5a0b9091f73e7e945
+2026-12-30T05:41:17.3992130Z Finalizing artifact upload
+2026-12-30T05:41:17.7362930Z Artifact xnu-kernel-debug.zip successfully finalized. Artifact ID 18213998897
+2026-12-30T05:41:17.7365590Z Artifact xnu-kernel-debug has been successfully uploaded! Final size is 74603758 bytes. Artifact ID is 18213998897
+2026-12-30T05:41:17.7386460Z Artifact download URL: https://github.com/saurora37/IOS-26-Hot/actions/runs/52686197987/artifacts/18213998897
+2026-12-30T05:41:17.7657760Z ##[group]Run ls -la out || true
+2026-12-30T05:41:17.7658620Z [36;1mls -la out || true[0m
+2026-12-30T05:41:17.7659560Z [36;1mif ls out/kernel.* >/dev/null 2>&1; then[0m
+2026-12-30T05:41:17.7660600Z [36;1m  TAG="xnu-${GITHUB_RUN_NUMBER}"[0m
+2026-12-30T05:41:17.7661620Z [36;1m  gh release create "$TAG" out/kernel.* \[0m
+2026-12-30T05:41:17.7662700Z [36;1m    --repo "${GITHUB_REPOSITORY}" \[0m
+2026-12-30T05:41:17.7663600Z [36;1m    --title "xnu build ${GITHUB_RUN_NUMBER}" \[0m
+2026-12-30T05:41:17.7664560Z [36;1m    --notes "automated build ${GITHUB_SHA}" || true[0m
+2026-12-30T05:41:17.7665300Z [36;1mfi[0m
+2026-12-30T05:41:17.7757360Z shell: /bin/bash -e {0}
+2026-12-30T05:41:17.7757900Z env:
+2026-12-30T05:41:17.7758500Z   DXB_REPO: https://github.com/blacktop/darwin-xnu-build
+2026-12-30T05:41:17.7759370Z   DXB_SHA: bd88697145b2d8008bbed951fef99795308262f0
+2026-12-30T05:41:17.7760090Z   MACOS_VERSION: 26.5
+2026-12-30T05:41:17.7760620Z   KERNEL_CONFIG: DEVELOPMENT
+2026-12-30T05:41:17.7761290Z   MACHINE_CONFIG: SWEET
+2026-12-30T05:41:17.7762000Z   KDKROOT: /Users/runner/work/IOS-26-Hot/IOS-26-Hot/fake-kdk
+2026-12-30T05:41:17.7763000Z   DEVELOPER_DIR: /Applications/Xcode_26.6.0.app/Contents/Developer
+2026-12-30T05:41:17.7772140Z   GH_TOKEN: ***
+2026-12-30T05:41:17.7772930Z ##[endgroup]
+2026-12-30T05:41:17.8107570Z total 43456
+2026-12-30T05:41:17.8110150Z drwxr-xr-x   4 runner  staff       128 Dec 30 05:40 .
+2026-12-30T05:41:17.8111680Z drwxr-xr-x  24 runner  staff       768 Dec 30 05:40 ..
+2026-12-30T05:41:17.8112790Z -rwxr-xr-x   1 runner  staff  22243912 Dec 30 05:40 kernel.development.sweet
+2026-12-30T05:41:17.8114000Z -rw-r--r--   1 runner  staff        91 Dec 30 05:40 SHA256SUMS
+2026-12-30T05:41:32.7691830Z https://github.com/saurora37/IOS-26-Hot/releases/tag/xnu-405
+2026-12-30T05:41:32.8191160Z Post job cleanup.
+2026-12-30T05:41:33.0618620Z [command]/usr/local/bin/git version
+2026-12-30T05:41:33.1104770Z git version 2.55.0
+2026-12-30T05:41:33.1167790Z Copying '/Users/runner/.gitconfig' to '/Users/runner/work/_temp/645a5985-c5d6-4350-91be-d61c37a67a4b/.gitconfig'
+2026-12-30T05:41:33.1192190Z Temporarily overriding HOME='/Users/runner/work/_temp/645a5985-c5d6-4350-91be-d61c37a67a4b' before making global git config changes
+2026-12-30T05:41:33.1194880Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-30T05:41:33.1203280Z [command]/usr/local/bin/git config --global --add safe.directory /Users/runner/work/IOS-26-Hot/IOS-26-Hot
+2026-12-30T05:41:33.1461160Z [command]/usr/local/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-30T05:41:33.1636970Z [command]/usr/local/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-30T05:41:33.4023480Z [command]/usr/local/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-30T05:41:33.4165490Z http.https://github.com/.extraheader
+2026-12-30T05:41:33.4190750Z [command]/usr/local/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-30T05:41:33.4357010Z [command]/usr/local/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-30T05:41:33.6581280Z [command]/usr/local/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-30T05:41:33.6770670Z [command]/usr/local/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-30T05:41:33.9672870Z Cleaning up orphan processes
+2026-12-30T05:41:35.6218440Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
