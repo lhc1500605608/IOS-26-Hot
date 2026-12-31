@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Seia <seia@local>
+Date: Thu, 31 Dec 2026 11:30:00 +0800
+Subject: [PATCH] 0410: sweet-accel: boot-arg arcturus=1 selects ArcturusEngine/ArcturusDevice Metal plugin
+
+Keep production defaults unchanged (hotmtl=2 -> HotMetal2/HotMTL2Device,
+sweetmtl=1 -> SweetMetal/SweetMTLDevice). Diagnostic images can set
+arcturus=1 alongside hotmtl=2 to publish MetalPluginName=ArcturusEngine
+and MetalPluginClassName=ArcturusDevice so Metal.framework loads
+/System/Library/Extensions/ArcturusEngine.bundle.
+---
+diff --git a/iokit/Kernel/arm/SweetAccelerator.cpp b/iokit/Kernel/arm/SweetAccelerator.cpp
+index 0000000..1111111 100644
+--- a/iokit/Kernel/arm/SweetAccelerator.cpp
++++ b/iokit/Kernel/arm/SweetAccelerator.cpp
+@@ -140,9 +140,11 @@ SweetAccelerator::start(IOService *provider)
+ 	if (!PE_parse_boot_argn("hotmtl", &which, sizeof(which))) {
+ 		PE_parse_boot_argn("sweetmtl", &which, sizeof(which));
+ 	}
+-	const char *plugin = which == 2 ? "HotMetal2" : "SweetMetal";
++	uint32_t arcturus = 0;
++	PE_parse_boot_argn("arcturus", &arcturus, sizeof(arcturus));
++	const char *plugin = arcturus ? "ArcturusEngine" : (which == 2 ? "HotMetal2" : "SweetMetal");
+ 	setProperty("MetalPluginName", plugin);
+-	setProperty("MetalPluginClassName", which == 2 ? "HotMTL2Device" : "SweetMTLDevice");
++	setProperty("MetalPluginClassName", arcturus ? "ArcturusDevice" : (which == 2 ? "HotMTL2Device" : "SweetMTLDevice"));
+ 	setProperty("IOGLBundleName", plugin);
+ 	setProperty("model", "Adreno 640");
+ 	setProperty(kIOUserClientClassKey, "SweetAcceleratorUserClient");
+-- 
+2.43.0
