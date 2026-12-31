@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -75,14 +75,11 @@ jobs:
           if [ "${{ steps.cache-turnip.outputs.cache-hit }}" != "true" ] || [ "${{ steps.cache-m2v-lib.outputs.cache-hit }}" != "true" ]; then
             PKGS="$PKGS llvm"
           fi
-          if [ "${{ steps.cache-turnip.outputs.cache-hit }}" != "true" ]; then
-            PKGS="$PKGS bison flex ninja pkg-config glslang spirv-tools"
-          fi
           if [ "${{ steps.cache-shell.outputs.cache-hit }}" != "true" ]; then
             PKGS="$PKGS gnu-sed autoconf automake"
           fi
           if [ -n "$PKGS" ]; then
-            brew install $PKGS
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install --force-bottle $PKGS ||               HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install $PKGS
           fi
           if [ -d "$(brew --prefix llvm 2>/dev/null)/bin" ] && [ ! -x /opt/homebrew/opt/llvm/bin/llvm-as ]; then
             sudo mkdir -p /opt/homebrew/opt/llvm/bin
@@ -114,34 +111,12 @@ jobs:
           sh phone/auth/build.sh
           bash phone/tools/build.sh
 
-      - name: Build Mesa Turnip (libvulkan_freedreno.dylib) for iOS 16 arm64
+      - name: Download prebuilt Mesa Turnip (turnip-fix-10, Adreno 640 fixed)
         if: steps.cache-turnip.outputs.cache-hit != 'true'
         run: |
-          git clone --depth 1 https://github.com/UniXNU/UniXNU.git reference-repos/UniXNU
-          mkdir -p work/turnip
-          git init -q work/turnip/mesa
-          git -C work/turnip/mesa fetch --depth 1 https://gitlab.freedesktop.org/mesa/mesa.git 85fda3b36405bcaea8bffc64aa4f2651dc90770d || \
-            git -C work/turnip/mesa fetch --depth 1 https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa 85fda3b36405bcaea8bffc64aa4f2651dc90770d
-          git -C work/turnip/mesa checkout -q FETCH_HEAD
-          python3 - <<'PY'
-          import json, os, subprocess
-          cfg = json.load(open("reference-repos/UniXNU/scripts/data/adreno-compiler-inputs.json"))
-          for rel in cfg["patches"]:
-              p = os.path.abspath("reference-repos/UniXNU/" + rel)
-              r = subprocess.run(["git", "-C", "work/turnip/mesa", "apply", "--check", p], capture_output=True, text=True)
-              if r.returncode == 0:
-                  subprocess.run(["git", "-C", "work/turnip/mesa", "apply", p], check=True)
-                  print("Applied:", rel)
-              else:
-                  print("Skipped (not needed for runtime dylib):", rel, r.stderr.strip())
-          assert os.path.exists("work/turnip/mesa/src/freedreno/vulkan/tu_knl_darwin.cc"), "tu_knl_darwin.cc missing!"
-          PY
-          for p in phone/turnip/patches/*.patch; do
-            git -C work/turnip/mesa apply "$PWD/$p"
-          done
-          python3 -m venv work/turnip/venv
-          work/turnip/venv/bin/pip install -q meson mako pyyaml packaging
-          sh tools/build-turnip-ios.sh ios
+          mkdir -p work/turnip/build-ios/src/freedreno/vulkan
+          curl -sfL "https://github.com/saurora37/IOS-26-Hot/releases/download/turnip-fix-10/libvulkan_freedreno.dylib"             -o work/turnip/build-ios/src/freedreno/vulkan/libvulkan_freedreno.dylib
+          ls -lh work/turnip/build-ios/src/freedreno/vulkan/libvulkan_freedreno.dylib
 
       - name: Build metal2vulkan bridge (libnative_metal_bridge.a)
         if: steps.cache-m2v-lib.outputs.cache-hit != 'true'
