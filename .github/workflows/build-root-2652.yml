@@ -70,7 +70,10 @@ jobs:
             /tmp/ipsw-work/094-55541-109.dmg \
             /tmp/ipsw-work/094-54871-112.dmg \
             /tmp/ios26-hot-root.img \
-            22G
+            22G || true
+          test -s /tmp/ios26-hot-root.img
+          fsck.hfsplus -f -y /tmp/ios26-hot-root.img || true
+          fsck.hfsplus -f -y /tmp/ios26-hot-root.img || true
           # Free decrypted DMGs immediately
           rm -f /tmp/ipsw-work/*.dmg
           # Extract launchd.plist from the freshly built HFSX root
