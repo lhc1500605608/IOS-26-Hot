@@ -32,7 +32,7 @@ jobs:
           grep -q hfsplus /proc/filesystems && echo "hfsplus kernel module ready!"
           # Build apfs-fuse (fast, ~20s)
           git clone --depth 1 --recurse-submodules https://github.com/sgan81/apfs-fuse.git /tmp/apfs-fuse
-          cmake -S /tmp/apfs-fuse -B /tmp/apfs-fuse/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake -S /tmp/apfs-fuse -B /tmp/apfs-fuse/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_FLAGS="-include cstdint -include cstdlib -include algorithm"
           cmake --build /tmp/apfs-fuse/build -j"$(nproc)"
           sudo install -m 0755 /tmp/apfs-fuse/build/apfs-fuse /usr/local/bin/apfs-fuse
           rm -rf /tmp/apfs-fuse
