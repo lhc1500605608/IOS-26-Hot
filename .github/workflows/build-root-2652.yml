@@ -42,7 +42,7 @@ jobs:
           curl -sfL "$IPSW_URL" -o /tmp/ipsw.deb
           sudo dpkg -i /tmp/ipsw.deb
           rm -f /tmp/ipsw.deb
-          ipsw --version
+          ipsw version
 
       - name: Download and decrypt iOS 26.5.2 (23F84) D421AP DMGs
         run: |
