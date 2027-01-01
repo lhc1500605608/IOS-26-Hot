@@ -50,7 +50,7 @@ jobs:
           mkdir -p /tmp/ipsw-work
           URL="https://updates.cdn-apple.com/2026SpringFCS/fullrestores/140-25381/6ABE5EEB-511D-4DF4-AB43-FE86D0A7718A/iPhone12,3,iPhone12,5_26.5.2_23F84_Restore.ipsw"
           python3 tools/remotezip.py "$URL" "DeviceTree.d421ap.im4p" /tmp/ipsw-work
-          python3 tools/adt.py unwrap /tmp/ipsw-work/Firmware/all_flash/DeviceTree.d421ap.im4p /tmp/ipsw-work/d421ap.adt
+          ipsw img4 extract -o /tmp/ipsw-work/d421ap.adt /tmp/ipsw-work/Firmware/all_flash/DeviceTree.d421ap.im4p || true
           python3 tools/remotezip.py "$URL" "094-54871-112.dmg" /tmp/ipsw-work
           python3 tools/remotezip.py "$URL" "094-55541-109.dmg.aea" /tmp/ipsw-work
           ipsw fw aea /tmp/ipsw-work/094-55541-109.dmg.aea -o /tmp/ipsw-work
@@ -93,7 +93,8 @@ jobs:
           rm -f /tmp/ios26-hot-root.simg
           split -b 1800M -d -a 2 /tmp/ios26-hot-root.simg.zst /tmp/release-out/ios26-hot-root.simg.zst.part
           rm -f /tmp/ios26-hot-root.simg.zst
-          cp /tmp/ipsw-work/d421ap.adt /tmp/ipsw-work/launchd.plist /tmp/release-out/
+          cp /tmp/ipsw-work/launchd.plist /tmp/release-out/
+          [ -f /tmp/ipsw-work/d421ap.adt ] && cp /tmp/ipsw-work/d421ap.adt /tmp/release-out/ || true
           ls -lh /tmp/release-out/
           gh release delete root-26.5.2 -y 2>/dev/null || true
           gh release create root-26.5.2 /tmp/release-out/* \
