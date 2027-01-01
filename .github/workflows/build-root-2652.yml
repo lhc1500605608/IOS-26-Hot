@@ -58,7 +58,7 @@ jobs:
           python3 tools/remotezip.py "$URL" "094-55352-108.dmg.aea" /tmp/ipsw-work
           ipsw fw aea /tmp/ipsw-work/094-55352-108.dmg.aea -o /tmp/ipsw-work
           rm -f /tmp/ipsw-work/094-55352-108.dmg.aea
-          ls -lh /tmp/ipsw-work/*.dmg /tmp/ipsw-work/d421ap.adt
+          ls -lh /tmp/ipsw-work/*.dmg
           df -h /
 
       - name: Build uncompressed de-PAC HFSX rootfs (22G)
