@@ -75,7 +75,7 @@ jobs:
             echo "Downloading prebuilt LLVM 19.1.7 macOS X64 for llvm-as..."
             curl -sfL "https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz" -o /tmp/llvm19.tar.xz
             sudo mkdir -p /opt/homebrew/opt/llvm
-            sudo tar -xJf /tmp/llvm19.tar.xz --strip-components=1 -C /opt/homebrew/opt/llvm "*/bin/llvm-as" "*/lib/libLLVM*.dylib" || sudo tar -xJf /tmp/llvm19.tar.xz --strip-components=1 -C /opt/homebrew/opt/llvm "*/bin/llvm-as"
+            sudo tar -xJf /tmp/llvm19.tar.xz --strip-components=1 -C /opt/homebrew/opt/llvm "*/bin/llvm-as"
             rm -f /tmp/llvm19.tar.xz
             /opt/homebrew/opt/llvm/bin/llvm-as --version
           fi
@@ -126,6 +126,9 @@ jobs:
             git -C work/metal2vulkan apply "$PWD/$p"
           done
           find work/metal2vulkan -not -path '*/.git/*' -exec touch -t 202501010000 {} +
+          sed -i "" "s/captures(none)/nocapture/g" \
+            work/metal2vulkan/crates/metal2vulkan-validation/fixtures/public/examples/runtime_examples.ll \
+            work/metal2vulkan/crates/metal2vulkan-validation/fixtures/public/kernel_function_constant_gate_fold.ll
           sh tools/build-m2v-bridge.sh ios
 
       - name: Build HotMetal2.bundle
