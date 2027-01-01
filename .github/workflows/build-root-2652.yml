@@ -1,0 +1,95 @@
+name: build-root-2652
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-root:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          df -h / /mnt || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost /usr/local/share/powershell
+          df -h / /mnt || true
+
+      - name: Install hfsplus, apfs-fuse, ipsw, img2simg, zstd
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq hfsprogs rsync zstd android-sdk-libsparse-utils build-essential cmake git \
+            libfuse3-dev libbz2-dev zlib1g-dev libattr1-dev liblzma-dev "linux-modules-extra-$(uname -r)"
+          sudo modprobe hfsplus
+          # Build apfs-fuse (fast, ~20s)
+          git clone --depth 1 --recurse-submodules https://github.com/sgan81/apfs-fuse.git /tmp/apfs-fuse
+          cmake -S /tmp/apfs-fuse -B /tmp/apfs-fuse/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/apfs-fuse/build -j"$(nproc)"
+          sudo install -m 0755 /tmp/apfs-fuse/build/apfs-fuse /usr/local/bin/apfs-fuse
+          rm -rf /tmp/apfs-fuse
+          # Download blacktop/ipsw for .dmg.aea decryption
+          IPSW_URL=$(curl -sfL https://api.github.com/repos/blacktop/ipsw/releases/latest \
+            | python3 -c "import sys,json; r=json.load(sys.stdin); print(next(a['browser_download_url'] for a in r['assets'] if 'linux_x86_64.tar.gz' in a['name']))")
+          curl -sfL "$IPSW_URL" | sudo tar -xz -C /usr/local/bin ipsw
+          ipsw --version
+
+      - name: Download and decrypt iOS 26.5.2 (23F84) D421AP DMGs
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ipsw-work
+          URL="https://updates.cdn-apple.com/2026SpringFCS/fullrestores/140-25381/6ABE5EEB-511D-4DF4-AB43-FE86D0A7718A/iPhone12,3,iPhone12,5_26.5.2_23F84_Restore.ipsw"
+          python3 tools/remotezip.py "$URL" "DeviceTree.d421ap.im4p" /tmp/ipsw-work
+          python3 tools/adt.py unwrap /tmp/ipsw-work/Firmware/all_flash/DeviceTree.d421ap.im4p /tmp/ipsw-work/d421ap.adt
+          python3 tools/remotezip.py "$URL" "094-54871-112.dmg" /tmp/ipsw-work
+          python3 tools/remotezip.py "$URL" "094-55541-109.dmg.aea" /tmp/ipsw-work
+          ipsw fw aea /tmp/ipsw-work/094-55541-109.dmg.aea -o /tmp/ipsw-work
+          rm -f /tmp/ipsw-work/094-55541-109.dmg.aea
+          python3 tools/remotezip.py "$URL" "094-55352-108.dmg.aea" /tmp/ipsw-work
+          ipsw fw aea /tmp/ipsw-work/094-55352-108.dmg.aea -o /tmp/ipsw-work
+          rm -f /tmp/ipsw-work/094-55352-108.dmg.aea
+          ls -lh /tmp/ipsw-work/*.dmg /tmp/ipsw-work/d421ap.adt
+          df -h /
+
+      - name: Build uncompressed de-PAC HFSX rootfs (22G)
+        run: |
+          set -euo pipefail
+          chmod +x tools/mkiosroot.sh
+          bash tools/mkiosroot.sh \
+            /tmp/ipsw-work/094-55352-108.dmg \
+            /tmp/ipsw-work/094-55541-109.dmg \
+            /tmp/ipsw-work/094-54871-112.dmg \
+            /tmp/ios26-hot-root.img \
+            22G
+          # Free decrypted DMGs immediately
+          rm -f /tmp/ipsw-work/*.dmg
+          # Extract launchd.plist from the freshly built HFSX root
+          mkdir -p /tmp/mnt-check
+          sudo mount -t hfsplus -o loop,ro /tmp/ios26-hot-root.img /tmp/mnt-check
+          sudo cp /tmp/mnt-check/System/Library/xpc/launchd.plist /tmp/ipsw-work/launchd.plist
+          sudo umount /tmp/mnt-check
+          ls -lh /tmp/ios26-hot-root.img /tmp/ipsw-work/launchd.plist
+          df -h /
+
+      - name: Sparse, compress, split, and upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/release-out
+          img2simg /tmp/ios26-hot-root.img /tmp/ios26-hot-root.simg
+          rm -f /tmp/ios26-hot-root.img
+          zstd -T0 -3 /tmp/ios26-hot-root.simg -o /tmp/ios26-hot-root.simg.zst
+          rm -f /tmp/ios26-hot-root.simg
+          split -b 1800M -d -a 2 /tmp/ios26-hot-root.simg.zst /tmp/release-out/ios26-hot-root.simg.zst.part
+          rm -f /tmp/ios26-hot-root.simg.zst
+          cp /tmp/ipsw-work/d421ap.adt /tmp/ipsw-work/launchd.plist /tmp/release-out/
+          ls -lh /tmp/release-out/
+          gh release delete root-26.5.2 -y 2>/dev/null || true
+          gh release create root-26.5.2 /tmp/release-out/* \
+            --title "iOS 26.5.2 (23F84) Uncompressed De-PAC HFSX Root" \
+            --notes "Built via mkiosroot.sh (apfs-fuse uncompressed, de-PAC, D421AP) for Redmi K20 Pro IOS-26-Hot."
