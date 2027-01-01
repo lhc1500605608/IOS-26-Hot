@@ -71,19 +71,16 @@ jobs:
           echo "DEVELOPER_DIR=$DEV_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
-          PKGS=""
-          if [ "${{ steps.cache-turnip.outputs.cache-hit }}" != "true" ] || [ "${{ steps.cache-m2v-lib.outputs.cache-hit }}" != "true" ]; then
-            PKGS="$PKGS llvm"
+          if [ "${{ steps.cache-m2v-lib.outputs.cache-hit }}" != "true" ]; then
+            echo "Downloading prebuilt LLVM 19.1.7 macOS X64 for llvm-as..."
+            curl -sfL "https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz" -o /tmp/llvm19.tar.xz
+            sudo mkdir -p /opt/homebrew/opt/llvm
+            sudo tar -xJf /tmp/llvm19.tar.xz --strip-components=1 -C /opt/homebrew/opt/llvm "*/bin/llvm-as" "*/lib/libLLVM*.dylib" || sudo tar -xJf /tmp/llvm19.tar.xz --strip-components=1 -C /opt/homebrew/opt/llvm "*/bin/llvm-as"
+            rm -f /tmp/llvm19.tar.xz
+            /opt/homebrew/opt/llvm/bin/llvm-as --version
           fi
           if [ "${{ steps.cache-shell.outputs.cache-hit }}" != "true" ]; then
-            PKGS="$PKGS gnu-sed autoconf automake"
-          fi
-          if [ -n "$PKGS" ]; then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install --force-bottle $PKGS ||               HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install $PKGS
-          fi
-          if [ -d "$(brew --prefix llvm 2>/dev/null)/bin" ] && [ ! -x /opt/homebrew/opt/llvm/bin/llvm-as ]; then
-            sudo mkdir -p /opt/homebrew/opt/llvm/bin
-            sudo ln -sf "$(brew --prefix llvm)/bin/llvm-as" /opt/homebrew/opt/llvm/bin/llvm-as
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install --force-bottle gnu-sed autoconf automake || true
           fi
           chmod +x work/userland/bin/ios-cc tools/*.sh phone/*/*.sh
 
