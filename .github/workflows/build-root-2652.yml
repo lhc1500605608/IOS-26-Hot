@@ -2,6 +2,9 @@ name: build-root-2652
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ci/0342-audio]
+    paths: [.github/workflows/build-root-2652.yml]
 
 permissions:
   contents: write
