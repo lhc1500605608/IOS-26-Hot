@@ -38,11 +38,10 @@ jobs:
           rm -rf /tmp/apfs-fuse
           # Download blacktop/ipsw for .dmg.aea decryption
           IPSW_URL=$(curl -sfL https://api.github.com/repos/blacktop/ipsw/releases/latest \
-            | python3 -c "import sys,json; r=json.load(sys.stdin); print(next(a['browser_download_url'] for a in r['assets'] if 'linux_x86_64.tar.gz' in a['name']))")
-          mkdir -p /tmp/ipsw-bin
-          curl -sfL "$IPSW_URL" | tar -xz -C /tmp/ipsw-bin
-          find /tmp/ipsw-bin -name ipsw -type f -exec sudo install -m 0755 {} /usr/local/bin/ipsw \;
-          rm -rf /tmp/ipsw-bin
+            | python3 -c "import sys,json; r=json.load(sys.stdin); print(next(a['browser_download_url'] for a in r['assets'] if a['name'].startswith('ipsw_') and a['name'].endswith('_linux_x86_64.deb')))")
+          curl -sfL "$IPSW_URL" -o /tmp/ipsw.deb
+          sudo dpkg -i /tmp/ipsw.deb
+          rm -f /tmp/ipsw.deb
           ipsw --version
 
       - name: Download and decrypt iOS 26.5.2 (23F84) D421AP DMGs
