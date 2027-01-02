@@ -25,10 +25,10 @@
 #include "scm.h"
 
 #define RMTFS_DIR	"/var/local/fw/rmtfs"
-#define BUF_EFS_SIZE	0x200000u
+#define BUF_EFS_SIZE	0x400000u
 #define BUF_OEM_SIZE	0x100000u
 #define BUF_TOTAL_SIZE	(BUF_EFS_SIZE + BUF_OEM_SIZE)
-#define BUF_VERSION	5u
+#define BUF_VERSION	6u
 #define SECTOR		512
 #define CNV_GOOD_CRC	0xe2f0u
 
