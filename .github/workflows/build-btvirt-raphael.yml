@@ -1,0 +1,39 @@
+name: Build btvirt (raphael)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/0342-audio']
+    paths:
+      - 'phone/bt/btvirt.c'
+      - '.github/workflows/build-btvirt-raphael.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build libbtvirt.dylib (arm64e iOS 16)
+        run: |
+          set -e
+          mkdir -p phone/bt/out
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos clang -arch arm64e -isysroot "$SDK" -miphoneos-version-min=16.0 \
+            -O2 -Wall -Wextra -dynamiclib -install_name /usr/local/lib/libbtvirt.dylib \
+            -o phone/bt/out/libbtvirt.dylib phone/bt/btvirt.c
+          codesign -f -s - phone/bt/out/libbtvirt.dylib
+          ls -la phone/bt/out/libbtvirt.dylib
+
+      - name: Publish btvirt-raphael release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete btvirt-raphael --yes 2>/dev/null || true
+          gh release create btvirt-raphael phone/bt/out/libbtvirt.dylib \
+            --title "btvirt-raphael" \
+            --notes "K20 Pro (raphael) libbtvirt.dylib: drop QCA WCN3990 0x0edc DIAG ACL, bogus SCO, and 0-len Inquiry Complete"
