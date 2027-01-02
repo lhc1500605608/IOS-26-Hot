@@ -6,6 +6,7 @@ on:
     branches: ['ci/0342-audio']
     paths:
       - 'phone/bt/btvirt.c'
+      - 'phone/tools/minish.c'
       - '.github/workflows/build-btvirt-raphael.yml'
 
 permissions:
@@ -27,13 +28,16 @@ jobs:
             -O2 -Wall -Wextra -dynamiclib -install_name /usr/local/lib/libbtvirt.dylib \
             -o phone/bt/out/libbtvirt.dylib phone/bt/btvirt.c
           codesign -f -s - phone/bt/out/libbtvirt.dylib
-          ls -la phone/bt/out/libbtvirt.dylib
+          xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=16.0 \
+            -O2 -Wall -Wextra -o phone/bt/out/sh phone/tools/minish.c
+          codesign -f -s - phone/bt/out/sh
+          ls -la phone/bt/out/libbtvirt.dylib phone/bt/out/sh
 
       - name: Publish btvirt-raphael release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete btvirt-raphael --yes 2>/dev/null || true
-          gh release create btvirt-raphael phone/bt/out/libbtvirt.dylib \
+          gh release create btvirt-raphael phone/bt/out/libbtvirt.dylib phone/bt/out/sh \
             --title "btvirt-raphael" \
-            --notes "K20 Pro (raphael) libbtvirt.dylib: drop QCA WCN3990 0x0edc DIAG ACL, bogus SCO, and 0-len Inquiry Complete"
+            --notes "K20 Pro (raphael) libbtvirt.dylib + standalone /bin/sh for dropbear SSH"
