@@ -7,6 +7,7 @@ on:
     paths:
       - 'phone/bt/btvirt.c'
       - 'phone/tools/minish.c'
+      - 'phone/tools/growhfs.c'
       - '.github/workflows/build-btvirt-raphael.yml'
 
 permissions:
@@ -31,13 +32,16 @@ jobs:
           xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=16.0 \
             -O2 -Wall -Wextra -o phone/bt/out/sh phone/tools/minish.c
           codesign -f -s - phone/bt/out/sh
-          ls -la phone/bt/out/libbtvirt.dylib phone/bt/out/sh
+          xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=16.0 \
+            -O2 -Wall -Wextra -o phone/bt/out/growhfs phone/tools/growhfs.c
+          codesign -f -s - phone/bt/out/growhfs
+          ls -la phone/bt/out/libbtvirt.dylib phone/bt/out/sh phone/bt/out/growhfs
 
       - name: Publish btvirt-raphael release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete btvirt-raphael --yes 2>/dev/null || true
-          gh release create btvirt-raphael phone/bt/out/libbtvirt.dylib phone/bt/out/sh \
+          gh release create btvirt-raphael phone/bt/out/libbtvirt.dylib phone/bt/out/sh phone/bt/out/growhfs \
             --title "btvirt-raphael" \
-            --notes "K20 Pro (raphael) libbtvirt.dylib + standalone /bin/sh for dropbear SSH"
+            --notes "K20 Pro (raphael) libbtvirt.dylib + /bin/sh + growhfs"
